@@ -212,9 +212,18 @@ test('zone 3 S1: ride the lift, then the counterweight down to send its deck up'
   );
 });
 
-test('zone 3 S2: crane up, ladder, back left on the gantry, the second crane up', () => {
+test('zone 3 S2: the crane landing is gated until its valve is turned', () => {
+  const shut = play(Z3, { x: 29.5, y: 5.4 }, [{ hold: ['right'], for: 3 }]);
+  ok(shut);
+  assert.ok(shut.world.controller.x < 30.6 && !shut.world.controller.riding, 'stopped at the gate');
+  const over = play(Z3, { x: 29.0, y: 5.4 }, [{ hold: ['right', 'run'], until: at.xAbove(30.2), for: 2 }, jump('right', at.xAbove(30.9), 'over the gate')]);
+  assert.ok(!over.ok, 'the gate is too tall to jump');
+});
+
+test('zone 3 S2: valve, crane up, ladder, back left on the gantry, the second crane up', () => {
   ok(
-    play(Z3, { x: 29.5, y: 5.4 }, [
+    play(Z3, { x: 26.8, y: 5.4 }, [
+      { hold: [], press: ['interact'], until: (w) => w.gates.isOpen('crane-gate') && w.gates.states.find((g) => g.def.id === 'crane-gate')!.t >= 1, name: 'valve', for: 6 },
       { hold: ['right'], until: at.xAbove(37.5), name: 'crane 1', for: 8 },
       { hold: ['up'], until: (w) => w.controller.mode === 'ground' && w.controller.y > 11.99, name: 'ladder', for: 4 },
       { hold: ['left'], until: at.xBelow(18.5), name: 'crane 2 to the high ledge', for: 12 },
@@ -223,7 +232,8 @@ test('zone 3 S2: crane up, ladder, back left on the gantry, the second crane up'
 });
 
 test('zone 3 checkpoints are reached in order up the switchback', () => {
-  const r = play(Z3, { x: 29.5, y: 5.4 }, [
+  const r = play(Z3, { x: 26.8, y: 5.4 }, [
+    { hold: [], press: ['interact'], until: (w) => w.gates.states.find((g) => g.def.id === 'crane-gate')!.t >= 1, for: 6 },
     { hold: ['right'], until: at.xAbove(37.5), for: 8 },
     { hold: ['up'], until: (w) => w.controller.mode === 'ground' && w.controller.y > 11.99, for: 4 },
     { hold: ['left'], until: at.xBelow(17.5), for: 12 },

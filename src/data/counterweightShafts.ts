@@ -12,7 +12,8 @@ import type { ZoneStory } from './story';
  *  S1 the lift (9.6–12.4): walk along the deck and it rises (see it)
  *     the counterweight (19–24): step onto the counterweight and walk on: it sinks, and the
  *     deck on the other side of the wheel rises. Ride DOWN to go up                  cp 25
- *  S2 the cranes: a load that rises as you walk right (to 8.8), a ladder, then back left on
+ *  S2 the cranes: a worn valve opens the gate to the first crane's landing; a load that
+ *     rises as you walk right (to 8.8), a ladder, then back left on
  *     a gantry to a load that rises as you walk left (to 15.6)                    cp 34, 30
  *  S3 the chase (from 15.6): the water surges and climbs. Up a ladder, along, then a second
  *     counterweight: ride it down toward the water to send its deck up, a ladder, out cp 18
@@ -116,10 +117,15 @@ export const COUNTERWEIGHT_SHAFTS: LevelData = {
     { x: 41.4, y0: 21.0, y1: 25.0 },
   ],
   interactables: [
-    { id: 'valve-3', type: 'valve', x: 27.6, y: 5.4, side: 1, wear: 0.6 },
+    // The worn valve opens the barred gate onto the first crane's landing.
+    { id: 'valve-3', type: 'valve', x: 27.6, y: 5.4, side: 1, opens: 'crane-gate', wear: 0.6 },
     { id: 'spill-3', type: 'lever', x: 46.2, y: 25.0, side: 1, releases: 'lamp-3', opens: 'cage-3' },
   ],
-  gates: [{ id: 'cage-3', x0: 49.4, x1: 49.6, bottom: 25.0, top: 27.3, rise: 2.2, openTime: 1.6, look: 'cage' }],
+  gates: [
+    // Too tall to jump: the crane is reached only through it.
+    { id: 'crane-gate', x0: 30.3, x1: 30.8, bottom: 5.4, top: 8.2, rise: 2.7, openTime: 2.2, look: 'cage' },
+    { id: 'cage-3', x0: 49.4, x1: 49.6, bottom: 25.0, top: 27.3, rise: 2.2, openTime: 1.6, look: 'cage' },
+  ],
   machines: [SHAFT_LIFT, SHAFT_SEESAW, ...SHAFT_CRANES, CHASE_SEESAW],
   checkpoints: [
     { x: 1.9, y: 0 },
@@ -174,5 +180,5 @@ export const SHAFT_STORY: ZoneStory = {
     { x: 15.0, y: 16.9, z: -2.9, base: 3 },
   ],
   farRunners: [{ id: 'far-3', trigger: 34, points: [[40, 15.4, -40], [58.05, 15.4, -40]], speed: 1.3 }],
-  foreground: [7.5, 28.5, 54], // clear of the spillway lever and the lift
+  foreground: [7.5, 13.6, 54], // clear of the valves, gates, the spillway lever and the lift
 };

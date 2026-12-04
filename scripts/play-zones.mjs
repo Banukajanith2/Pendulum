@@ -152,7 +152,10 @@ if (which !== 'pumps') {
   await freezeWhen("c.riding === 'seesaw-1' && c.x > 21.3", 'on deck'); await k.up('Space'); await resume();
   await moment('c.x > 23.0', 'z3-deck-up');
   await freezeWhen('c.x > 25', 'ledge'); await k.up('KeyD'); await resume();
-  await tp(29.6, 5.4); await settle(20);
+  await tp(26.8, 5.4); await settle(20);
+  await k.press('KeyE');
+  await moment("s.world.gates.states.find((g) => g.def.id === 'crane-gate').t > 0.6", 'z3-crane-gate');
+  await freezeWhen("c.mode === 'ground' && s.world.gates.states.find((g) => g.def.id === 'crane-gate').t >= 1", 'gate open'); await resume();
   await holdUntil(['KeyD'], "c.riding === 'crane-1' && c.x > 32.6", 'crane-1');
   await moment('true', 'z3-crane1');
   await tp(26.0, 12.0); await settle(20);

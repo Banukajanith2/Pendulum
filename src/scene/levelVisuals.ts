@@ -154,9 +154,14 @@ export function buildGates(scene: Scene, material: MeshLambertMaterial, gates: r
     if (g.look !== 'cage') for (const dx of [-w / 2 - 0.12, w / 2 + 0.12]) b.box(0.14, h + g.rise + 0.4, 0.3, PALETTE.dark, { x: cx + dx, y: g.bottom + (h + g.rise) / 2, z: -0.95 });
     const leaf = new GeoBuilder();
     if (g.look === 'cage') {
-      // A barred door across the cage's depth: rails top, middle and bottom, bars between.
+      // A barred gate: rails top, middle and bottom across the walkway's depth, bars across
+      // it, and a grille on its faces so it reads from the side camera, not just its edge.
       for (const y of [0.05, h * 0.5, h - 0.05]) leaf.box(w + 0.04, 0.07, 1.3, PALETTE.mid, { y });
       for (let z = -0.6; z <= 0.61; z += 0.15) leaf.box(0.04, h, 0.03, PALETTE.dark, { y: h / 2, z });
+      for (const z of [-0.64, 0.64]) {
+        for (let x = -w / 2 + 0.03; x <= w / 2 - 0.02; x += 0.1) leaf.box(0.03, h, 0.03, PALETTE.dark, { x, y: h / 2, z });
+        for (const y of [h * 0.25, h * 0.75]) leaf.box(w, 0.04, 0.03, PALETTE.mid, { y, z });
+      }
     } else {
       leaf.box(w, h, 2.4, PALETTE.mid, { y: h / 2, z: -0.1 }, { bottom: 0.5 });
       for (let y = 0.35; y < h; y += 0.6) leaf.box(w + 0.08, 0.1, 2.44, PALETTE.dark, { y, z: -0.1 });

@@ -44,6 +44,13 @@ function shaftDecor({ scene, material, seed }: DecorContext): (t: number, view: 
   ] as const) {
     near.bar(V(x, y - 1.6, -1.6), V(x + 0.9, y, -1.2), 0.18, 0.18, PALETTE.dark);
   }
+  // The crane landing's doorway: posts and a header around its barred gate.
+  {
+    const g = COUNTERWEIGHT_SHAFTS.gates!.find((k) => k.id === 'crane-gate')!;
+    const cx = (g.x0 + g.x1) / 2;
+    for (const z of [-0.78, 0.78]) for (const x of [g.x0 - 0.12, g.x1 + 0.12]) near.box(0.14, 6.2, 0.14, PALETTE.dark, { x, y: g.bottom + 3.1, z });
+    near.box(g.x1 - g.x0 + 0.5, 0.3, 1.8, PALETTE.mid, { x: cx, y: g.top + g.rise + 0.25, z: 0 }, { bottom: 0.6 });
+  }
   // A tallies plate on the first ledge, the valve on the crane landing.
   S.tallies.forEach((t, i) => tallies(near, t, S.tallyDensity, 9100 + i));
 
