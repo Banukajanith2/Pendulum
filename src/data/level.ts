@@ -22,9 +22,10 @@ export interface Solid extends Rect {
   /**
    * How the scene draws it: 'catwalk' stands on columns, 'gantry' hangs from rods above
    * (keeps the space under it clear), 'block' is a machine housing, 'wall' a bulkhead,
-   * 'stone' a wet masonry floor or ledge, 'ceiling' a tunnel roof (frames the screen).
+   * 'stone' a wet masonry floor or ledge, 'ceiling' a tunnel roof (frames the screen),
+ * 'hidden' not drawn (something else stands there, e.g. a lift cage's deck).
    */
-  look?: 'catwalk' | 'gantry' | 'block' | 'wall' | 'stone' | 'ceiling';
+  look?: 'catwalk' | 'gantry' | 'block' | 'wall' | 'stone' | 'ceiling' | 'hidden';
 }
 
 /**
@@ -130,6 +131,13 @@ export interface Interactable {
  * climbs) at about its height and has passed its x going `dir` (default +1, rightward),
  * within `reach` of it (default: anywhere past it). Climbs that double back use dir −1.
  */
+/** A lift cage at a landing: its deck spans x0–x1, its floor at y. */
+export interface LiftStop {
+  x0: number;
+  x1: number;
+  y: number;
+}
+
 export interface Checkpoint {
   x: number;
   y: number;
@@ -153,8 +161,13 @@ export interface LevelData {
   name?: string;
   /** Spillway lamps: the lamp trail (lit state persists and is saved). */
   lamps?: LampSlot[];
-  /** Climbing to (x, y) ends the zone. */
+  /** Climbing to (x, y) ends the zone (levels without a departure lift). */
   exit?: { x: number; y: number };
+  /**
+   * The service lift: the cage the zone opens in (it rises into place when you arrive from
+   * the zone below), and the cage at its end: stepping in carries the runner up and out.
+   */
+  lifts?: { arrival?: LiftStop; departure?: LiftStop };
   /** Control prompts shown the first time each control is needed (the tutorial). */
   hints?: Hint[];
 }

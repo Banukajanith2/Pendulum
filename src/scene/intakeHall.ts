@@ -4,6 +4,7 @@ import type { ControlInput } from '../runner/controller';
 import { INTAKE_HALL, INTAKE_STORY } from '../data/intakeHall';
 import { GeoBuilder, girder, mixHex, pipeRun, truss } from '../kit';
 import { spillwayStation, stoppedClock, tallies } from '../props/storyProps';
+import { liftShaft } from '../props/zoneProps';
 import { createLightShaft } from '../render/glow';
 import { PlayScene, type Cinematic, type DecorContext } from './play';
 
@@ -119,12 +120,16 @@ function intakeDecor({ scene, material, seed }: DecorContext): (t: number) => vo
   near.box(22, 1.2, 5, PALETTE.dark, { x: 82.5, y: 9.6, z: 0 }, { under: 0.6 });
   near.addColored(pipeRun({ seed: seed(), points: [V(72, 7.4, -1.6), V(91.5, 7.4, -1.6), V(91.5, 4.8, -1.6)], radius: 0.22, tone: PALETTE.mid, flangeEvery: 2.4, endFlanges: true }));
 
-  // ---- S5 upper route: the lamp ledge at a spillway lever, the exit shaft.
+  // ---- S5 upper route: the lamp ledge at a spillway lever, the lift shaft.
   // The first lamp's spillway: its lever station (the lamp itself is the lamp trail's).
   const first = INTAKE_HALL.lamps![0]!;
   spillwayStation(near, first.x - 0.45, first.y - 1.52, first.z);
   near.box(5, 12, 0.5, wallTone, { x: 118, y: 9, z: -2.4 }, { bottom: 0.5 });
-  near.box(6, 1.4, 5, PALETTE.black, { x: 116.5, y: 13.2, z: 0 });
+  near.box(6, 1.4, 5, PALETTE.black, { x: 112.6, y: 13.2, z: 0 });
+  // The lift up: its shaft rises into the dark above the end of the ledge.
+  const out = INTAKE_HALL.lifts!.departure!;
+  liftShaft(near, out.x0, out.x1, out.y, 26);
+  near.box(out.x1 - out.x0 + 0.6, 16, 0.4, PALETTE.black, { x: (out.x0 + out.x1) / 2, y: 15, z: -1.2 });
   for (const [x, z, w] of [
     [96, -12, 2.8],
     [108, -15, 3.2],

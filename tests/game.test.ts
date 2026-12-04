@@ -113,14 +113,20 @@ test('death counts, then the runner is back at the last checkpoint after the dar
   assert.equal(w.controller.x, w.controller.checkpoint.x);
 });
 
-test('climbing the exit ladder finishes the zone', () => {
+test('stepping into the lift at the end of the ledge carries the runner up and finishes the zone', () => {
   const w = new World(INTAKE_HALL);
-  const exit = INTAKE_HALL.exit!;
-  w.teleport(exit.x, 3.6);
+  const out = INTAKE_HALL.lifts!.departure!;
+  w.teleport(115.4, 3.6);
   const input = new FakeInput();
-  input.heldSet.add('up');
+  input.heldSet.add('right');
   for (let i = 0; i < 600 && !w.finished; i++) w.step(DT, input);
   assert.ok(w.finished);
+  assert.equal(w.ride?.kind, 'depart');
+  assert.ok(w.controller.y > out.y + 0.1, 'rising');
+  const x = w.controller.x;
+  input.heldSet = new Set(['left', 'jump']);
+  for (let i = 0; i < 60; i++) w.step(DT, input);
+  assert.equal(w.controller.x, x, 'no input during the ride');
 });
 
 // ------------------------------------------------------------------ story

@@ -13,7 +13,7 @@ import type { PressDef } from './machine';
  *     floor; a far runner crosses a distant gantry                              checkpoint 58.5
  *  S4 press chamber (72–93): wade under the press through a trench; at the dead end its
  *     lowered head is a step; walk BACK along it and it lifts you to the ledge checkpoint 80
- *  S5 upper route (78–121): over the dead end, a gap, the first lit lamp, the exit ladder
+ *  S5 upper route (78–121): over the dead end, a gap, the first lit lamp, the lift up
  */
 
 /** The first real machine. Phase 0 at its right end (head low), 1 at its left end (high):
@@ -72,7 +72,6 @@ export const INTAKE_HALL: LevelData = {
   ladders: [
     { x: 42.6, y0: 0, y1: 2.4 },
     { x: 79, y0: 2.6, y1: 5.4 },
-    { x: 118.6, y0: 3.6, y1: 12 }, // exit: up into the dark
   ],
   interactables: [{ id: 'valve-1', type: 'valve', x: 28.3, y: 0, side: 1, opens: 'sluice', wear: 0 }],
   gates: [{ id: 'sluice', x0: 29.8, x1: 30.2, bottom: 0, top: 3.1, rise: 2.9, openTime: 2.4 }],
@@ -86,7 +85,8 @@ export const INTAKE_HALL: LevelData = {
   name: 'The Intake Hall',
   // The first lamp: already lit at its spillway lever when the player gets there.
   lamps: [{ id: 'lamp-1', x: 115.65, y: 5.12, z: -0.45, litAtStart: true, near: true }],
-  exit: { x: 118.6, y: 9 },
+  // The way up: a service lift at the end of the lamp ledge carries the runner on.
+  lifts: { departure: { x0: 117.0, x1: 119.6, y: 3.6 } },
   hints: [
     { id: 'move', x: 2.4, y: 0, range: 2.6, keys: ['A', 'D'], label: 'Move', action: 'right' },
     { id: 'jump', x: 4.7, y: 0, range: 1.3, keys: ['Space'], label: 'Jump', action: 'jump' },

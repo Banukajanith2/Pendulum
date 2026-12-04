@@ -91,7 +91,10 @@ export const PUMP_GALLERIES: LevelData = {
   solids: [
     { x0: -40, x1: 0, bottom: -4, top: 30, look: 'wall' },
     // A + S1: the arrival floor and the vent hall.
-    { x0: 0, x1: 22.1, bottom: -3, top: 0, look: 'stone' },
+    { x0: 0, x1: 0.6, bottom: -3, top: 0, look: 'stone' },
+    // The arrival lift's deck at rest (the cage is drawn by the scene), over its shaft.
+    { x0: 0.6, x1: 3.2, bottom: -0.3, top: 0, look: 'hidden' },
+    { x0: 3.2, x1: 22.1, bottom: -3, top: 0, look: 'stone' },
     { x0: 22.1, x1: 23.5, bottom: -4, top: -3, look: 'stone' }, // the vent pit: hop it
     { x0: 23.5, x1: 40, bottom: -3, top: 0, look: 'stone' },
     // The bulkhead over the gate (the gate fills its doorway).
@@ -129,7 +132,7 @@ export const PUMP_GALLERIES: LevelData = {
     { id: 'lamp-1', x: -14, y: -9, z: -60, litAtStart: true },
     { id: 'lamp-2', x: 76.0, y: 5.3, z: -42 }, // seen from the lever between the well wall and the sluice pier
   ],
-  exit: { x: 94.6, y: 8.4 },
+  lifts: { arrival: { x0: 0.6, x1: 3.2, y: 0 }, departure: { x0: 92.5, x1: 95.4, y: 8.4 } },
   water: {
     keys: [
       [0, -0.55],

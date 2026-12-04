@@ -177,7 +177,7 @@ test('from the ledge, the ladder leads to the upper gantry and on to the lamp le
   // Off the gantry onto the stone pier, then jump the gap to the lamp ledge.
   run(w, input, 10, () => w.controller.x > 109.2);
   input.press('jump');
-  run(w, input, 2);
+  run(w, input, 2, () => w.controller.mode === 'ground' && w.controller.x > 112); // (on: the lift)
   assert.notEqual(w.controller.mode, 'dead', w.controller.deathCause);
   assert.ok(w.controller.x > 112 && Math.abs(w.controller.y - 3.6) < 1e-6, `on the lamp ledge (${w.controller.x}, ${w.controller.y})`);
 });

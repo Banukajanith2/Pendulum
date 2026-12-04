@@ -1,7 +1,7 @@
 // Usage: npm run play:zones -- [outDir] [prefix] [pumps|shafts|both]
 // Plays zones 2 and 3 with real key presses: the vents, the pump row (and stepping back
 // on the sinking pump), the press well, the spillway (far lamp, sluice, rush), the lift
-// ride to zone 3, the lift, the counterweight, the cranes, the chase (the water surging)
+// out of zone 2 and up into zone 3 (one continuous lift), the lift, the counterweight, the cranes, the chase (the water surging)
 // and the top. Moments are detected in the page every frame and the loop paused there.
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
@@ -121,13 +121,18 @@ if (which !== 'shafts') {
   await moment("c.interaction && c.interaction.t > 0.6", 'z2-lever');
   await moment("s.world.lamps.isLit('lamp-2') && s.world.time - s.world.lamps.litAt.get('lamp-2') > 2.4", 'z2-released');
   await k.up('KeyE'); await k.press('KeyE');
-  await holdUntil(['KeyD'], 's.world.finished', 'into the lift');
-  await moment("g.state === 'transition' && g.transition.fade() < 0.2", 'z2-lift-ride', 30000);
+  await k.down('KeyD');
+  await moment("s.world.ride && s.world.ride.kind === 'depart' && s.world.ride.t > 0.7", 'z2-lift-out');
+  await k.up('KeyD');
+  if (which === 'both') {
+    await moment("g.zone === 2 && s.world.ride && s.world.ride.kind === 'arrive' && s.world.ride.t > 1.4", 'z3-lift-in', 30000);
+  }
 }
 if (which !== 'pumps') {
-  if (which === 'both') await page.waitForFunction(() => window.pendulum.game.state === 'playing' && window.pendulum.game.zone === 2, null, { timeout: 60000 });
-  await settle(40);
-  // ---- Zone 3.
+  // ---- Zone 3: the lift brings us up into it.
+  if (which === 'shafts') await moment("s.world.ride && s.world.ride.kind === 'arrive' && s.world.ride.t > 1.4", 'z3-lift-in');
+  await page.waitForFunction(() => !window.pendulum.game.play.world.ride, null, { timeout: 30000 });
+  await settle(20);
   await moment('true', 'z3-arrival');
   await tp(7.6, 0); await settle(20);
   await holdUntil(['KeyD'], 'c.x > 11.0', 'ride lift');

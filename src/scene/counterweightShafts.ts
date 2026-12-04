@@ -3,7 +3,7 @@ import { PALETTE } from '../config/palette';
 import { COUNTERWEIGHT_SHAFTS, SHAFT_STORY } from '../data/counterweightShafts';
 import { GeoBuilder, girder, ladder, mixHex, pipeRun, truss } from '../kit';
 import { spillwayStation, stoppedClock, tallies } from '../props/storyProps';
-import { rivetedWall, serviceCage, spillwaySluice } from '../props/zoneProps';
+import { liftShaft, rivetedWall, spillwaySluice } from '../props/zoneProps';
 import { createLightShaft } from '../render/glow';
 import type { ControlInput } from '../runner/controller';
 import { PlayScene, type DecorContext, type DecorView } from './play';
@@ -32,7 +32,7 @@ function shaftDecor({ scene, material, seed }: DecorContext): (t: number, view: 
   if (S.clock) stoppedClock(near, S.clock.x, S.clock.y, S.clock.z);
 
   // ---- A: the service lift at the bottom of the shaft.
-  serviceCage(near, 0.6, 3.2, 0, 12);
+  liftShaft(near, 0.6, 3.2, 0, 12);
   near.box(3.4, 30, 0.4, PALETTE.black, { x: 1.9, y: 27, z: -1.2 });
 
   // ---- Ledges: brackets under the stone ledges so they read as hung off the wall.
@@ -50,7 +50,7 @@ function shaftDecor({ scene, material, seed }: DecorContext): (t: number, view: 
   // ---- S4: the top. The spillway lever and its sluice; the lift out.
   spillwayStation(near, 44.9, 25.0, -1.2);
   const sluice = spillwaySluice(scene, material, near, { x: 46.0, y: 26.2, z: -2.75, width: 3.2, height: 2.0, fall: 30 });
-  serviceCage(near, 49.5, 52.0, 25.0, 40);
+  liftShaft(near, 49.5, 52.0, 25.0, 40);
   near.box(2.6, 12, 0.4, PALETTE.black, { x: 50.75, y: 34, z: -1.2 });
   near.box(26, 1.4, 4.4, PALETTE.dark, { x: 40, y: 33.4, z: -0.4 }, { under: 0.6 });
 

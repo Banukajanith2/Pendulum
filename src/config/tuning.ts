@@ -169,12 +169,19 @@ export const TUNING = {
     climbLeadLag: 1.4,
   },
 
-  /** The service lift between zones (no gameplay): ride time and fades (s), rise (units). */
-  transition: {
-    duration: 7.5,
-    fadeIn: 1.0,
-    fadeOut: 1.2,
-    rise: 34,
+  /**
+   * The service lift that joins the zones. Arriving, the cage rises `arriveDrop` into place
+   * over `arriveTime` s; leaving, it speeds up over `departTime` s to `departRise` above the
+   * landing; the zone counts as finished `finishAt` s into the ride (then the fade).
+   */
+  lift: {
+    arriveDrop: 3.4,
+    arriveTime: 3.2,
+    departRise: 12,
+    departTime: 4.0,
+    finishAt: 1.0,
+    /** Stepping this far inside the cage's deck (from either end) sets it off. */
+    inset: 0.35,
   },
 
   anim: {

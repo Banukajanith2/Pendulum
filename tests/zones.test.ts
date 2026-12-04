@@ -268,7 +268,7 @@ test('zone ids, names and machine ids are unique and every gate/lamp reference r
       if (o.opens) assert.ok(level.gates?.some((g) => g.id === o.opens), `${id}: ${o.id} opens ${o.opens}`);
       if (o.releases) assert.ok(level.lamps?.some((l) => l.id === o.releases), `${id}: ${o.id} releases ${o.releases}`);
     }
-    assert.ok(level.name && level.exit, `${id} has a name and an exit`);
+    assert.ok(level.name && level.lifts?.departure, `${id} has a name and a lift out`);
   }
 });
 
@@ -305,6 +305,28 @@ test('lamps carry up the climb: earlier lamps show lit in later zones and stay i
   const again = new World(Z3);
   again.restore(snap);
   assert.deepEqual(new Set(again.snapshot().lamps), new Set(snap.lamps));
+});
+
+test('arriving from below: the cage rises into place with the runner, then play resumes there', () => {
+  for (const level of [Z2, Z3]) {
+    const w = new World(level);
+    w.carryIn({ lamps: ['lamp-1'], playTime: 60, deaths: 0 });
+    const stop = level.lifts!.arrival!;
+    assert.equal(w.ride?.kind, 'arrive');
+    assert.ok(w.controller.y < stop.y - 1, 'starts below the landing');
+    const input = new FakeInput();
+    input.heldSet = new Set(['right']);
+    let prev = w.controller.y;
+    while (w.ride) {
+      w.step(DT, input);
+      assert.ok(w.controller.y >= prev - 1e-9, 'only rises');
+      prev = w.controller.y;
+    }
+    assert.equal(w.controller.y, stop.y);
+    assert.equal(w.controller.x, level.spawn.x, 'held still on the way up');
+    for (let i = 0; i < 30; i++) w.step(DT, input);
+    assert.ok(w.controller.x > level.spawn.x + 0.3, 'walks off once it has stopped');
+  }
 });
 
 test('checkpoints with dir −1 are reached walking left, within their reach only', () => {

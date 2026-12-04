@@ -33,6 +33,7 @@ function buildSolid(b: GeoBuilder, s: Solid, seed: SeedFn): void {
   const rail = PALETTE.dark;
   const w = s.x1 - s.x0;
   const cx = (s.x0 + s.x1) / 2;
+  if (s.look === 'hidden') return;
   if (s.look === 'wall') {
     // Deep enough to meet any back wall behind the playfield (no seam of fog at its edge).
     b.box(w, s.top - s.bottom, 4.6, PALETTE.dark, { x: cx, y: (s.top + s.bottom) / 2, z: -0.9 });

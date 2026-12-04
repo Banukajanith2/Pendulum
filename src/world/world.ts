@@ -1,10 +1,25 @@
 import { TUNING, type Tuning } from '../config/tuning';
-import type { LevelData } from '../data/level';
+import type { LevelData, LiftStop } from '../data/level';
 import { MachineSystem } from '../machines/system';
 import { RunnerController, type ControlInput, type Interaction } from '../runner/controller';
 import { GateSystem } from './gates';
 import { LampTrail } from './story';
 import { WaterRatchet } from './water';
+
+/** A lift ride: arriving (rising into place) or departing (carried up and out). */
+export interface LiftRide {
+  kind: 'arrive' | 'depart';
+  stop: LiftStop;
+  /** Seconds into the ride, and the cage's height above (below) its landing. */
+  t: number;
+  offset: number;
+  prevOffset: number;
+}
+
+const smooth01 = (u: number): number => {
+  const t = Math.min(1, Math.max(0, u));
+  return t * t * (3 - 2 * t);
+};
 
 /** What an autosave keeps of a level: enough to resume at the last checkpoint. */
 export interface WorldSnapshot {
@@ -36,8 +51,10 @@ export class World {
   /** Seconds of play (alive or dead, not paused: the game only steps while playing). */
   time = 0;
   deaths = 0;
-  /** The runner reached the zone's exit. */
+  /** The runner reached the zone's exit (or rode its lift out). */
   finished = false;
+  /** The service lift carrying the runner (no input meanwhile), or null. */
+  ride: LiftRide | null = null;
   /** The water when the current checkpoint was reached (chases reset to it on death). */
   private chaseMark: { checkpoint: object | null; level: number; furthest: number } = { checkpoint: null, level: 0, furthest: 0 };
 
@@ -62,6 +79,7 @@ export class World {
 
   step(dt: number, input: ControlInput): void {
     const c = this.controller;
+    if (this.ride) return this.stepRide(dt);
     const wasDead = c.mode === 'dead';
     c.waterY = this.water?.level ?? -Infinity;
     this.time += dt;
@@ -84,6 +102,54 @@ export class World {
     else if (this.water) this.water.prevLevel = this.water.level;
     const exit = this.level.exit;
     if (exit && !this.finished && c.mode !== 'dead' && Math.abs(c.x - exit.x) < 0.6 && c.y >= exit.y) this.finished = true;
+    // Standing inside the departure cage sets it off.
+    const out = this.level.lifts?.departure;
+    const inset = c.t.lift.inset;
+    if (out && !this.finished && c.mode === 'ground' && Math.abs(c.y - out.y) < 0.05 && c.x > out.x0 + inset && c.x < out.x1 - inset) {
+      this.ride = { kind: 'depart', stop: out, t: 0, offset: 0, prevOffset: 0 };
+    }
+  }
+
+  /** Arriving from the zone below: the runner stands in the arrival cage as it rises into place. */
+  arrive(): void {
+    const stop = this.level.lifts?.arrival;
+    if (!stop) return;
+    const c = this.controller;
+    const drop = -c.t.lift.arriveDrop;
+    this.ride = { kind: 'arrive', stop, t: 0, offset: drop, prevOffset: drop };
+    c.x = c.prevX = Math.min(stop.x1 - 0.6, Math.max(stop.x0 + 0.6, c.x));
+    c.y = c.prevY = stop.y + drop;
+  }
+
+  /** The lift moves; the runner rides it standing still (input is ignored). */
+  private stepRide(dt: number): void {
+    const r = this.ride!;
+    const c = this.controller;
+    const L = c.t.lift;
+    this.time += dt;
+    r.t += dt;
+    r.prevOffset = r.offset;
+    if (r.kind === 'arrive') {
+      r.offset = -L.arriveDrop * (1 - smooth01(r.t / L.arriveTime));
+    } else {
+      const u = Math.min(1, r.t / L.departTime);
+      r.offset = L.departRise * u * u; // a heavy cage gathering speed
+      if (r.t >= L.finishAt) this.finished = true;
+    }
+    c.prevX = c.x;
+    c.prevY = c.y;
+    c.y = r.stop.y + r.offset;
+    c.vx = 0;
+    c.vy = (r.offset - r.prevOffset) / dt;
+    c.mode = 'ground';
+    c.interaction = null;
+    this.machines.update(c.x);
+    this.gates.update(dt);
+    if (r.kind === 'arrive' && r.t >= L.arriveTime) {
+      c.y = r.stop.y;
+      c.vy = 0;
+      this.ride = null;
+    }
   }
 
   private markChase(): void {
@@ -123,6 +189,7 @@ export class World {
   /** Resumes a save: standing at its checkpoint, with its water, gates and lamps. */
   restore(s: WorldSnapshot): void {
     const c = this.controller;
+    this.ride = null;
     const cp = this.level.checkpoints.find((k) => Math.abs(k.x - s.checkpoint.x) < 1e-6 && Math.abs(k.y - s.checkpoint.y) < 1e-6);
     c.checkpoint = cp ?? { ...s.checkpoint };
     for (const id of s.gates) {
@@ -148,17 +215,19 @@ export class World {
 
   /**
    * Starts this zone carrying the climb so far (lamps lit in earlier zones, play time and
-   * falls), at the zone's own start.
+   * falls), arriving in its lift.
    */
   carryIn(s: { lamps: readonly string[]; playTime: number; deaths: number }): void {
     this.lamps.restore(s.lamps);
     this.time = s.playTime;
     this.deaths = s.deaths;
+    this.arrive(); // the lift brings the runner up into this zone
   }
 
   /** Dev/tests: stand the runner at x (on the highest ground there, or at y). */
   teleport(x: number, y?: number): void {
     const c = this.controller;
+    this.ride = null;
     c.respawn();
     c.x = c.prevX = x;
     this.machines.snap(x);

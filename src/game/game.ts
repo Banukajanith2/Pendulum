@@ -7,7 +7,6 @@ import type { PostFX } from '../render/postfx';
 import type { ControlAction, ControlInput } from '../runner/controller';
 import { createIntakeHall } from '../scene/intakeHall';
 import type { PlayScene } from '../scene/play';
-import { LiftTransition } from '../scene/transition';
 import { Menus, type MenuItem } from '../ui/menus';
 import { resumeTarget, slotWhere, type Carry } from './progress';
 import { AutoSaves, type KeyValueStore, type SaveSlot } from './saves';
@@ -20,9 +19,9 @@ export const TAGLINE = 'Someone has to keep it swinging.';
 /** The credit under the main menu. */
 export const AUTHOR = { name: 'Banuka Janith', url: 'https://banukajanith2.github.io/Portfolio/' };
 
-type State = 'prompt' | 'intro' | 'menu' | 'playing' | 'paused' | 'transition' | 'ending';
+type State = 'prompt' | 'intro' | 'menu' | 'playing' | 'paused' | 'ending';
 
-/** What the game draws: a level, the menu's level, or the lift between zones. */
+/** What the game draws: the level being played, or the menu's level. */
 interface Drawn {
   readonly scene: PlayScene['scene'];
   readonly camera: PlayScene['camera'];
@@ -66,9 +65,6 @@ export class Game {
   play: PlayScene | null = null;
   /** Which zone `play` is (index into ZONES). */
   zone = 0;
-  /** The lift ride between zones (null otherwise). */
-  transition: LiftTransition | null = null;
-  private nextZone: { index: number; carry: Carry } | null = null;
   state: State = 'prompt';
   private stateTime = 0;
   private playFade = 0;
@@ -123,17 +119,12 @@ export class Game {
         this.endAt = this.stateTime;
         this.autosave(true);
       }
+      // Carried up and out by the lift: on, in the dark, to the next zone (its lift arriving).
       if (this.endAt >= 0 && this.stateTime - this.endAt > 1.6) {
-        if (this.zone + 1 < ZONES.length) this.startTransition();
+        if (this.zone + 1 < ZONES.length) this.startPlay(null, this.zone + 1, { lamps: w.lamps.lit(), playTime: w.time, deaths: w.deaths });
         else this.showEnding();
       }
       this.playFade = Math.max(0, this.playFade - dt / 0.8);
-    } else if (this.state === 'transition' && this.transition) {
-      this.transition.update(dt);
-      if (this.transition.done && this.nextZone) {
-        const n = this.nextZone;
-        this.startPlay(null, n.index, n.carry);
-      }
     } else if (this.state !== 'paused' && this.state !== 'ending') {
       this.menuScene.update(dt);
     }
@@ -151,14 +142,6 @@ export class Game {
 
   /** The scene to draw now, its fade, and the open spot (the title's lamp). */
   frame(alpha: number): { scene: Drawn; t: number; fade: number; hole: { x: number; y: number; r: number } | null } {
-    if (this.state === 'transition' && this.transition) {
-      const tr = this.transition;
-      const t = tr.render(alpha);
-      this.audio.setBedLevel(1);
-      this.audio.setAmbience(tr.ambience());
-      this.menus.setHints([]);
-      return { scene: tr, t, fade: tr.fade(), hole: null };
-    }
     const playing = this.play && (this.state === 'playing' || this.state === 'paused' || this.state === 'ending');
     const scene = playing ? this.play! : this.menuScene;
     if (scene === this.play) scene.hintsEnabled = this.settings.hints && this.state === 'playing';
@@ -208,8 +191,6 @@ export class Game {
 
   private toMenu(immediate = false): void {
     this.disposePlay();
-    this.transition?.dispose();
-    this.transition = null;
     this.state = 'menu';
     this.stateTime = immediate ? INTRO.menu : 0;
     this.menus.showPrompt(false);
@@ -351,23 +332,8 @@ export class Game {
     this.startPlay(r.restore ? slot : null, r.index, r.carry);
   }
 
-  /** The level's end: ride the service lift up to the next zone. */
-  private startTransition(): void {
-    const w = this.play!.world;
-    this.nextZone = { index: this.zone + 1, carry: { lamps: w.lamps.lit(), playTime: w.time, deaths: w.deaths } };
-    this.disposePlay();
-    this.transition?.dispose();
-    this.transition = new LiftTransition();
-    this.transition.onSound = (e) => this.audio.play(e);
-    this.state = 'transition';
-    this.stateTime = 0;
-  }
-
   private startPlay(slot: SaveSlot | null, index: number, carry: Carry | null): void {
     this.disposePlay();
-    this.transition?.dispose();
-    this.transition = null;
-    this.nextZone = null;
     this.menus.hide();
     this.menus.showPrompt(false);
     this.zone = Math.max(0, Math.min(ZONES.length - 1, index));

@@ -3,7 +3,8 @@ import { LIGHTS } from '../config/look';
 import { PALETTE } from '../config/palette';
 import { TUNING } from '../config/tuning';
 import type { Ambience, SoundEvent, Surface } from '../audio/events';
-import type { Interactable, LevelData } from '../data/level';
+import type { Interactable, LevelData, LiftStop } from '../data/level';
+import { cageGeometry } from '../props/zoneProps';
 import type { ZoneStory } from '../data/story';
 import { HintTracker } from '../game/hints';
 import { FarRunners } from '../props/farRunners';
@@ -127,6 +128,9 @@ export class PlayScene implements GameScene {
    */
   private readonly objects: { obj: Interactable; parts: ObjectPart[]; value: number; prev: number; base: number }[] = [];
   private readonly lampPos = new Vector3();
+  /** The lift cages at this level's landings (moved while a ride runs). */
+  private readonly cages: { stop: LiftStop; mesh: Mesh }[] = [];
+  private wasRiding: 'arrive' | 'depart' | null = null;
   private readonly lampBase: number;
   private seed: number;
   private killRequested = false;
@@ -186,6 +190,13 @@ export class PlayScene implements GameScene {
         this.drips = new Drips(this.scene, world, this.level.drips, this.water);
         this.drips.onDrip = (x) => this.onSound?.({ type: 'drip', x });
       }
+    }
+    for (const stop of [this.level.lifts?.arrival, this.level.lifts?.departure]) {
+      if (!stop) continue;
+      const mesh = new Mesh(cageGeometry(stop.x1 - stop.x0), world);
+      mesh.position.set((stop.x0 + stop.x1) / 2, stop.y, 0);
+      this.scene.add(mesh);
+      this.cages.push({ stop, mesh });
     }
     if (this.world.lamps.slots.length) this.lampTrail = new LampTrailView(this.scene, world, this.world.lamps);
     if (opts.story?.farRunners.length) this.farRunners = new FarRunners(this.scene, world, opts.story.farRunners);
@@ -349,6 +360,11 @@ export class PlayScene implements GameScene {
       // A far spillway: the water rushes away in the distance first.
       if (slot && !slot.near) emit?.({ type: 'rush', x: slot.x });
     }
+    // The lift: a clank as it sets off, a clunk as it arrives at its landing.
+    const ride = this.world.ride?.kind ?? null;
+    if (ride && ride !== this.wasRiding) emit?.({ type: 'liftStart' });
+    if (this.wasRiding === 'arrive' && !ride) emit?.({ type: 'liftStop' });
+    this.wasRiding = ride;
     // The water surging (a chase starting): a roar from below, at most every few seconds.
     const wl = this.world.water;
     this.sinceSurge += dt;
@@ -398,7 +414,7 @@ export class PlayScene implements GameScene {
       machine: this.machineSpeed,
       depth: level === undefined ? 0 : Math.max(0, level - c.y),
       steam: this.steamLevel,
-      lift: Math.min(1, this.chainSpeed * 1.5),
+      lift: Math.min(1, this.chainSpeed * 1.5 + Math.abs(this.controller.vy) * (this.world.ride ? 0.4 : 0)),
     };
   }
 
@@ -486,6 +502,11 @@ export class PlayScene implements GameScene {
     this.runner.root.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
     this.animator.apply(alpha);
     this.rig?.render(alpha, t);
+    const ride = this.world.ride;
+    for (const cg of this.cages) {
+      const off = ride && ride.stop === cg.stop ? ride.prevOffset + (ride.offset - ride.prevOffset) * alpha : 0;
+      cg.mesh.position.y = cg.stop.y + off;
+    }
     this.world.gates.states.forEach((g, i) => {
       this.gateGroups[i]!.position.y = g.def.bottom + g.prevLift + (g.lift - g.prevLift) * alpha;
     });
@@ -570,9 +591,10 @@ export class PlayScene implements GameScene {
     this.cam.lead += (leadTarget - this.cam.lead) * (1 - Math.exp(-C.lookAheadLag * dt));
     // Vertical dead zone: the anchor only follows once the feet leave the zone, and
     // always settles on the ground height once standing.
-    if (c.y > this.cam.anchorY + C.deadZoneY) this.cam.anchorY = c.y - C.deadZoneY;
-    else if (c.y < this.cam.anchorY - C.deadZoneY) this.cam.anchorY = c.y + C.deadZoneY;
-    if (c.grounded || c.mode === 'climb') this.cam.anchorY += (c.y - this.cam.anchorY) * (1 - Math.exp(-2 * dt));
+    const footY = this.framedY();
+    if (footY > this.cam.anchorY + C.deadZoneY) this.cam.anchorY = footY - C.deadZoneY;
+    else if (footY < this.cam.anchorY - C.deadZoneY) this.cam.anchorY = footY + C.deadZoneY;
+    if (c.grounded || c.mode === 'climb') this.cam.anchorY += (footY - this.cam.anchorY) * (1 - Math.exp(-2 * dt));
     // Climbs: look further up while going up (a ladder, a rising platform, a jump).
     const rising = (c.mode === 'climb' && c.vy > 0) || c.platformVy > 0.05 || (c.mode === 'air' && c.vy > 0);
     const climbTarget = zone.climbLead * (rising ? 1 : 0.55);
@@ -606,8 +628,15 @@ export class PlayScene implements GameScene {
     return xForPhase(s.def, phase);
   }
 
+  /** The height the camera frames: the runner's feet, or the landing a lift is arriving at. */
+  private framedY(): number {
+    const r = this.world.ride;
+    return r?.kind === 'arrive' ? r.stop.y : this.controller.y;
+  }
+
   private snapCamera(): void {
     const c = this.controller;
+    const footY = this.framedY();
     const zone = this.zoneFraming();
     const k = this.cinematic;
     if (k) {
@@ -616,7 +645,7 @@ export class PlayScene implements GameScene {
       return;
     }
     const climb = zone.climbLead * 0.55;
-    this.cam = { x: c.x, y: c.y + zone.height + climb, lead: 0, anchorY: c.y, distance: zone.distance, height: zone.height, light: zone.light, climb };
+    this.cam = { x: c.x, y: footY + zone.height + climb, lead: 0, anchorY: footY, distance: zone.distance, height: zone.height, light: zone.light, climb };
     this.prevCam = { x: this.cam.x, y: this.cam.y, distance: zone.distance, light: zone.light };
   }
 }

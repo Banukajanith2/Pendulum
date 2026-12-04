@@ -88,7 +88,10 @@ export const COUNTERWEIGHT_SHAFTS: LevelData = {
   solids: [
     { x0: -40, x1: 0, bottom: -4, top: 60, look: 'wall' },
     // A + S1: the shaft floor, the lift's recess, the first ledge.
-    { x0: 0, x1: 9.6, bottom: -3, top: 0, look: 'stone' },
+    { x0: 0, x1: 0.6, bottom: -3, top: 0, look: 'stone' },
+    // The arrival lift's deck at rest (the cage is drawn by the scene), over its shaft.
+    { x0: 0.6, x1: 3.2, bottom: -0.3, top: 0, look: 'hidden' },
+    { x0: 3.2, x1: 9.6, bottom: -3, top: 0, look: 'stone' },
     { x0: 9.6, x1: 12.4, bottom: -0.65, top: -0.35, look: 'block' },
     { x0: 12.4, x1: 19.0, bottom: -3, top: 3.6, look: 'stone' },
     // The drop under the counterweights and cranes.
@@ -133,7 +136,7 @@ export const COUNTERWEIGHT_SHAFTS: LevelData = {
     { id: 'lamp-2', x: 30, y: -16, z: -64 },
     { id: 'lamp-3', x: 58.6, y: 16.3, z: -40 },
   ],
-  exit: { x: 50.8, y: 25.0 },
+  lifts: { arrival: { x0: 0.6, x1: 3.2, y: 0 }, departure: { x0: 49.5, x1: 52.0, y: 25.0 } },
   water: {
     // Low until the first ledge (the floor's checkpoint must stay dry), then up the shaft.
     keys: [

@@ -82,10 +82,15 @@ await shot('load');
 await k.press('Enter'); // load the newest
 await moment("g.state === 'playing' && g.stateTime > 1.2", 'loaded');
 
-// The exit: climb the last ladder.
-await page.evaluate(() => window.pendulum.intake.teleport(118.6, 3.6));
-await k.down('KeyW');
-await until("g.state === 'ending'", 'ending'); await resume(); await k.up('KeyW'); await settleMenu();
+// The way on: walk into the lift; it carries the runner up into zone 2, arriving.
+await page.evaluate(() => window.pendulum.intake.teleport(115.4, 3.6));
+await k.down('KeyD');
+await until("g.play && g.play.world.ride && g.play.world.ride.kind === 'depart' && g.play.world.ride.t > 0.8", 'lift out'); await shot('lift-out'); await resume();
+await k.up('KeyD');
+await until("g.zone === 1 && g.play.world.ride && g.play.world.ride.kind === 'arrive' && g.play.world.ride.t > 1.6", 'lift in'); await shot('lift-in'); await resume();
+// The chapter's end after the last zone (dev: jump to it and finish it).
+await page.evaluate(() => { window.pendulum.game.dev.zone(2); window.pendulum.game.dev.finish(); });
+await until("g.state === 'ending'", 'ending'); await resume(); await settleMenu();
 await shot('ending');
 await choose('Main Menu');
 const items = await page.evaluate(() => [...document.querySelectorAll('#ui .screen.shown .item .label')].map((e) => e.textContent));

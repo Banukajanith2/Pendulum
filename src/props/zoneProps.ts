@@ -1,33 +1,48 @@
-import { DoubleSide, Group, Mesh, MeshLambertMaterial, PlaneGeometry, type Scene } from 'three';
+import { DoubleSide, Group, Mesh, MeshLambertMaterial, PlaneGeometry, type BufferGeometry, type Scene } from 'three';
 import { PALETTE } from '../config/palette';
 import { GeoBuilder, chain, mixHex } from '../kit';
 
 /**
- * Props shared by the upper zones: the service lift cages the runner arrives in and leaves
- * by, riveted plate walls, and the spillway sluice in a back wall that lifts (and lets the
+ * Props shared by the zones: the service lift cage the runner arrives in and leaves by
+ * (and its shaft), riveted plate walls, and the spillway sluice in a back wall that lifts (and lets the
  * water go) when its spillway is released.
  */
 
 /**
- * A service lift cage standing at a landing (static): deck, corner posts, a barred back
- * and roof, its hoist chain running up out of sight. The front stays open so the runner
- * reads inside; a door, if any, is the level's `cage` gate.
+ * A service lift cage (its own geometry, centred on x = 0, floor at y = 0), moved by the
+ * scene as the lift rides: deck, corner posts, a barred back and roof, the hoist chain
+ * running far up out of sight. The front stays open so the runner reads inside; the
+ * landing's door, if any, is the level's `cage` gate.
  */
-export function serviceCage(b: GeoBuilder, x0: number, x1: number, floorY: number, chainTo: number): void {
-  const w = x1 - x0;
-  const cx = (x0 + x1) / 2;
+export function cageGeometry(width: number): BufferGeometry {
+  const b = new GeoBuilder();
+  const w = width;
   const H = 2.4;
-  b.box(w, 0.25, 1.5, PALETTE.mid, { x: cx, y: floorY - 0.125 }, { bottom: 0.6 });
-  b.box(w + 0.04, 0.05, 1.54, PALETTE.light, { x: cx, y: floorY - 0.02, z: 0 });
-  for (const x of [x0 + 0.05, x1 - 0.05]) for (const z of [-0.72, 0.72]) b.box(0.08, H, 0.08, PALETTE.dark, { x, y: floorY + H / 2, z });
-  for (let x = x0 + 0.2; x < x1 - 0.1; x += 0.2) b.box(0.025, H, 0.025, PALETTE.dark, { x, y: floorY + H / 2, z: -0.72 });
-  for (const y of [floorY + H * 0.45, floorY + H]) b.box(w, 0.06, 0.06, PALETTE.mid, { x: cx, y, z: -0.72 });
-  b.box(w, 0.06, 0.06, PALETTE.mid, { x: cx, y: floorY + H, z: 0.72 });
-  b.box(w, 0.1, 1.5, PALETTE.mid, { x: cx, y: floorY + H + 0.05 });
-  b.box(0.3, 0.3, 0.3, PALETTE.dark, { x: cx, y: floorY + H + 0.25 });
-  chain(b, PALETTE.light, cx, chainTo, floorY + H + 0.4, 0);
-  // Guide rails either side, up the shaft.
-  for (const x of [x0 - 0.12, x1 + 0.12]) b.box(0.12, chainTo - floorY + 3, 0.12, PALETTE.black, { x, y: (chainTo + floorY - 3) / 2, z: -0.6 });
+  b.box(w, 0.25, 1.5, PALETTE.mid, { y: -0.125 }, { bottom: 0.6 });
+  b.box(w + 0.04, 0.05, 1.54, PALETTE.light, { y: -0.02 });
+  for (const x of [-w / 2 + 0.05, w / 2 - 0.05]) for (const z of [-0.72, 0.72]) b.box(0.08, H, 0.08, PALETTE.dark, { x, y: H / 2, z });
+  for (let x = -w / 2 + 0.2; x < w / 2 - 0.1; x += 0.2) b.box(0.025, H, 0.025, PALETTE.dark, { x, y: H / 2, z: -0.72 });
+  for (const y of [H * 0.45, H]) b.box(w, 0.06, 0.06, PALETTE.mid, { y, z: -0.72 });
+  b.box(w, 0.06, 0.06, PALETTE.mid, { y: H, z: 0.72 });
+  b.box(w, 0.1, 1.5, PALETTE.mid, { y: H + 0.05 });
+  b.box(0.3, 0.3, 0.3, PALETTE.dark, { y: H + 0.25 });
+  chain(b, PALETTE.light, 0, H + 30, H + 0.4, 0);
+  // Under the deck: the frame and a hanging weight bar (seen as it rises out of the shaft).
+  for (const x of [-w / 2 + 0.15, 0, w / 2 - 0.15]) b.box(0.08, 0.5, 1.3, PALETTE.dark, { x, y: -0.5 });
+  return b.build();
+}
+
+/**
+ * The lift's shaft at a landing (static): guide rails from below the landing up out of
+ * sight, and the dark shaft void below the landing that the cage rises out of.
+ */
+export function liftShaft(b: GeoBuilder, x0: number, x1: number, floorY: number, top: number): void {
+  const cx = (x0 + x1) / 2;
+  for (const x of [x0 - 0.12, x1 + 0.12]) b.box(0.12, top - floorY + 8, 0.12, PALETTE.black, { x, y: (top + floorY - 8) / 2, z: -0.6 });
+  // The shaft's dark back and sides below the landing (behind the cage, never in front).
+  b.box(x1 - x0 + 0.6, 7, 0.3, PALETTE.black, { x: cx, y: floorY - 3.8, z: -1.0 }, { bottom: 1, over: 1 });
+  for (const x of [x0 - 0.25, x1 + 0.25]) b.box(0.2, 7, 1.8, PALETTE.black, { x, y: floorY - 3.8, z: -0.1 }, { bottom: 1, over: 1 });
+  b.box(x1 - x0 + 0.6, 0.12, 0.2, PALETTE.light, { x: cx, y: floorY - 0.06, z: 0.85 }); // the landing's lip
 }
 
 /** A riveted plate wall: plates, dark seams, heavier pilasters every `pilaster` units. */

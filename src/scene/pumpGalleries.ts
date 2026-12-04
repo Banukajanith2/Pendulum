@@ -3,7 +3,7 @@ import { PALETTE } from '../config/palette';
 import { PUMP_GALLERIES, PUMP_STORY } from '../data/pumpGalleries';
 import { GeoBuilder, gear, girder, mixHex, pipeRun, truss } from '../kit';
 import { spillwayStation, stoppedClock, tallies } from '../props/storyProps';
-import { rivetedWall, serviceCage, spillwaySluice } from '../props/zoneProps';
+import { liftShaft, rivetedWall, spillwaySluice } from '../props/zoneProps';
 import { createLightShaft } from '../render/glow';
 import type { ControlInput } from '../runner/controller';
 import { PlayScene, type DecorContext, type DecorView } from './play';
@@ -22,8 +22,8 @@ function pumpDecor({ scene, material, seed }: DecorContext): (t: number, view: D
   const far = new GeoBuilder({ ao: { bottom: 0.6 } });
   const wallTone = mixHex(PALETTE.dark, PALETTE.mid, 0.45);
 
-  // ---- A: the service lift we came down in, its shaft rising into the roof.
-  serviceCage(near, 0.6, 3.2, 0, 13);
+  // ---- A: the service lift's shaft we come up out of, rising on into the roof.
+  liftShaft(near, 0.6, 3.2, 0, 13);
   near.box(3.4, 14, 0.4, PALETTE.black, { x: 1.9, y: 13.5, z: -1.2 });
   near.box(10.5, 1.0, 4.2, PALETTE.dark, { x: 8.4, y: 7.4, z: -0.4 }, { under: 0.6 });
 
@@ -81,7 +81,7 @@ function pumpDecor({ scene, material, seed }: DecorContext): (t: number, view: D
   spillwayStation(near, 87.3, 8.4, -1.2);
   const sluice = spillwaySluice(scene, material, near, { x: 88.4, y: 9.6, z: -2.75, width: 3.4, height: 2.2, fall: 16 });
   // The lift out, its door the level's cage gate.
-  serviceCage(near, 92.5, 95.4, 8.4, 24);
+  liftShaft(near, 92.5, 95.4, 8.4, 24);
   near.box(3.6, 10, 0.4, PALETTE.black, { x: 93.95, y: 18.2, z: -1.2 });
 
   // ---- The far runner's gantry and the far spillway where it stops.
