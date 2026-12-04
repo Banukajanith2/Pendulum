@@ -112,15 +112,19 @@ export const INTAKE_HALL: LevelData = {
     { x0: 34, x1: 72, distance: 13, height: 2.2, light: 0.8 },
     { x0: 72, x1: 130, distance: 13.5, height: 2.4, light: 0.75 },
   ],
+  // From the underside of the pipes they hang under (tunnel pipe: centre 2.82, radius
+  // 0.13; gallery pipe: centre 5.6, radius 0.16), at random spots along a stretch of each.
   drips: [
-    { x: 3.4, y: 2.85, every: 2.6 },
-    { x: 8.1, y: 2.85, every: 3.4 },
-    { x: 13.8, y: 2.85, every: 2.2 },
-    { x: 21.2, y: 2.85, every: 3.0 },
-    { x: 26.5, y: 2.85, every: 2.8 },
-    { x: 38.2, y: 5.6, every: 4.0 },
-    { x: 46.5, y: 5.8, every: 3.2 },
-    { x: 65.4, y: 5.4, every: 3.6 },
+    { x: 3.4, y: 2.68, every: 2.6, span: 2.0 },
+    { x: 8.1, y: 2.68, every: 3.4, span: 2.0 },
+    { x: 13.8, y: 2.68, every: 2.2, span: 2.0 },
+    { x: 21.2, y: 2.68, every: 3.0, span: 2.0 },
+    { x: 26.5, y: 2.68, every: 2.8, span: 2.0 },
+    // The gallery pipe (the main menu's view): three leaks wandering along it.
+    { x: 40.0, y: 5.43, every: 3.6, span: 6.0 },
+    { x: 46.0, y: 5.43, every: 3.0, span: 6.0 },
+    { x: 52.0, y: 5.43, every: 4.2, span: 6.0 },
+    { x: 65.4, y: 5.43, every: 3.6, span: 4.0 },
     { x: 90.4, y: 4.8, every: 3.0 },
   ],
 };

@@ -81,12 +81,14 @@ export interface CameraZone {
   climbLead?: number;
 }
 
-/** A pipe that drips into the water (x, and the height the drops fall from). */
+/** A pipe that drips into the water (x, and the height the drops fall from: the pipe's underside). */
 export interface Drip {
   x: number;
   y: number;
   /** Seconds between drops (each drop jitters around it). */
   every: number;
+  /** Each drop falls from a random x within ±span/2 of x (a leaky stretch of pipe). */
+  span?: number;
 }
 
 /** A machine's solid part this fixed step, with how far it moved since the last one. */
