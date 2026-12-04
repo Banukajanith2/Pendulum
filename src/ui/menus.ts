@@ -138,6 +138,7 @@ export class Menus {
       let node = this.hintNodes.get(h.id);
       if (!node) {
         node = el('div', 'hint');
+        node.dataset.hint = h.id;
         const caps = el('div');
         for (const k of h.keys) caps.appendChild(el('span', 'cap', k));
         node.appendChild(caps);

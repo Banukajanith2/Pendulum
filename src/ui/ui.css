@@ -195,13 +195,22 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.35rem;
+  /* A dark plate, so the prompt reads over bright fog as well as dark tunnels. */
+  padding: 0.5rem 0.8rem 0.45rem;
+  background: rgba(11, 13, 16, 0.72);
+  border: 1px solid rgba(185, 192, 198, 0.22);
+  border-radius: 4px;
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: clamp(0.7rem, 0.85vw, 0.9rem);
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: #d4d9dc;
-  text-shadow: 0 0 8px rgba(11, 13, 16, 0.9);
+  transition: opacity 0.15s linear;
+}
+#ui .hint .cap {
+  margin: 0 0.15em;
+  border-color: #b9c0c6;
 }
 @keyframes pendulum-breathe {
   0%,
