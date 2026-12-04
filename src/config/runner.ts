@@ -6,19 +6,22 @@ import { PALETTE } from './palette';
  */
 export const RUNNER_LOOK = {
   coat: PALETTE.rust,
-  /** Folded cuffs, collar and the inside of the open coat show the lighter, worn lining. */
+  /** Cape lining, cuffs and collar: the lighter, worn inside of the cloth. */
   lining: 0xc0664c,
-  /** Darker rust for seams, pockets and the hood rim's shadow side. */
+  /** Darker rust for seams, the zipper line and the hood's inner shadow side. */
   seam: 0x7a2f22,
-  skin: PALETTE.skin,
-  trousers: PALETTE.dark,
+  /** The face: a void of shadow inside the hood. */
+  faceVoid: PALETTE.black,
+  /** Calm eyes in the void. Unlit, so they read even in the dark. */
+  eyes: PALETTE.fog,
+  gloves: PALETTE.dark,
+  trousers: 0x121519,
   boots: PALETTE.black,
   belt: 0x2a2f35,
-  satchel: 0x2a2f35,
-  strap: PALETTE.dark,
+  tools: PALETTE.mid,
 
-  /** Total height in world units. The head (with hood) is about a third of it. */
-  height: 1.25,
+  /** Total height in world units, hood peak included. Head is about a third of it. */
+  height: 1.33,
   /** How far the figure turns toward the camera from pure side-on (radians). */
   turnToCamera: 0.45,
 
@@ -31,16 +34,15 @@ export const RUNNER_LOOK = {
 
 /** Idle pose joint angles (radians). Step 4 animates from here. */
 export const RUNNER_IDLE = {
-  /** Lantern arm: forward and slightly bent, lantern clear of the coat. */
-  /** x < 0 angles the arm out from the body, so from the front it reads as an arm. */
-  frontShoulder: { z: 0.9, x: -0.28 },
+  /** Lantern arm: forward out of the cape's front opening, lantern clear of the body. */
+  frontShoulder: { z: 0.9, x: -0.1 },
   frontElbow: 0.28,
-  /** Strap arm: forearm across the body so the hand grips the strap just above the belt. */
-  backShoulder: { z: 0.08, x: -0.3 },
-  backElbow: 1.2,
+  /** The other arm rests under the cape. */
+  backShoulder: { z: 0.12, x: 0.05 },
+  backElbow: 0.25,
   torsoLean: -0.04,
   /** Slightly down: looking ahead at the work, not at the sky. */
-  headTilt: -0.12,
+  headTilt: -0.08,
   hipFront: 0.14,
   hipBack: -0.12,
   kneeFront: -0.06,
