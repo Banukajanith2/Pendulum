@@ -341,6 +341,7 @@ export class Game {
     if (slot) p.world.restore(slot.world);
     else if (carry) p.world.carryIn(carry);
     p.afterRestore();
+    p.setActive(import.meta.env.DEV); // dev builds: K kills the runner (testing deaths)
     this.play = p;
     this.wireSound(p);
     this.applySettings();
@@ -381,6 +382,7 @@ export class Game {
 
   private disposePlay(): void {
     if (!this.play) return;
+    this.play.setActive(false);
     this.play.dispose();
     this.play = null;
   }

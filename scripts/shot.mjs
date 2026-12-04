@@ -2,7 +2,7 @@
 // and saves a screenshot. Exits non-zero if the page throws or logs errors.
 //
 // Usage: npm run shot [-- --out screenshots/name.png --wait 2000 --width 1920 --height 1080
-//                        --query "scene=gallery&x=20"]
+//                        --query "scene=pumps&x=20"]
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
