@@ -91,7 +91,7 @@ export const INTAKE_HALL: LevelData = {
     { id: 'move', x: 2.4, y: 0, range: 2.6, keys: ['A', 'D'], label: 'Move', action: 'right' },
     { id: 'jump', x: 4.7, y: 0, range: 1.3, keys: ['Space'], label: 'Jump', action: 'jump' },
     // The flooded channel (11–12.3) looks like the floor: stop and teach reading the water.
-    { id: 'underwater', x: 10.15, y: 0, range: 0.3, keys: [], label: 'Gaps hide under the water.\nWhere your lamp finds no floor, jump.', freeze: 2.5 },
+    { id: 'underwater', x: 10.15, y: 0, range: 0.3, keys: [], label: 'Gaps hide under the water.\nWhen in doubt, jump.', freeze: 2.5 },
     { id: 'use', x: 27.8, y: 0, range: 1.7, keys: ['E'], label: 'Use', action: 'interact' },
     { id: 'climb', x: 42.4, y: 0, range: 1.0, keys: ['W'], label: 'Climb', action: 'up' },
     // The broken gantry: 1.8 wide, too far for a walking jump. Shows on the way to it.

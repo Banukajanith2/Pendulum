@@ -113,14 +113,6 @@ export function createFloodWater(level: number): FloodWater {
             // The lamp mirrored in the facets: sharp amber glints that move with the ripples.
             vec3 toLamp = uLamp - vFogWorldPos;
             float lampDist = length(toLamp);
-            // Held close, the lamp lets you see into the water: the lit floor shows
-            // through, and where there is no floor (a hidden gap) it stays black.
-            // A ring, not a disc: right at the runner's feet the water stays as it is (the
-            // waterline on the legs, the ripples); the see-through starts a step ahead.
-            float lampD = length(vFogWorldPos.xz - uLamp.xz);
-            float lampNear = smoothstep(0.35, 0.85, lampD) * (1.0 - smoothstep(1.2, 3.0, lampD));
-            diffuseColor.a *= 1.0 - 0.75 * lampNear;
-            outgoingLight *= 1.0 - 0.55 * lampNear;
             float glint = pow(max(dot(refl, toLamp / lampDist), 0.0), 900.0);
             outgoingLight += uLampColor * glint * 2.5 * exp(-lampDist * 0.6);
           #endif
