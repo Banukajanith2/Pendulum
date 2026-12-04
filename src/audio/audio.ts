@@ -40,6 +40,8 @@ export class AudioEngine {
   private roomBed!: GainNode;
   private machineBed!: GainNode;
   private machineOsc!: OscillatorNode;
+  private steamBed!: GainNode;
+  private chainBed!: GainNode;
   private volume = 0.7;
   /** Decoded sound files by name (variations in a list). */
   private readonly samples = new Map<string, AudioBuffer[]>();
@@ -147,6 +149,38 @@ export class AudioEngine {
     this.machineBed.connect(this.master);
     this.machineBed.connect(this.reverbSend);
     this.machineOsc.start();
+
+    // Steam: bright hissing noise, up when a jet blows near the listener.
+    this.steamBed = ctx.createGain();
+    this.steamBed.gain.value = 0;
+    const hiss = ctx.createBiquadFilter();
+    hiss.type = 'bandpass';
+    hiss.frequency.value = 3400;
+    hiss.Q.value = 0.6;
+    this.loopNoise().connect(hiss).connect(this.steamBed);
+    this.steamBed.connect(this.master);
+    this.steamBed.connect(this.reverbSend);
+
+    // Lift chain: a metallic rattle (band noise chopped by a fast pulse).
+    this.chainBed = ctx.createGain();
+    this.chainBed.gain.value = 0;
+    const rattle = ctx.createBiquadFilter();
+    rattle.type = 'bandpass';
+    rattle.frequency.value = 1900;
+    rattle.Q.value = 4;
+    const chop = ctx.createGain();
+    chop.gain.value = 0.5;
+    const pulse = ctx.createOscillator();
+    pulse.type = 'square';
+    pulse.frequency.value = 13;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.5;
+    pulse.connect(depth).connect(chop.gain);
+    pulse.start();
+    this.loopNoise().connect(rattle).connect(chop).connect(this.chainBed);
+    this.chainBed.connect(this.master);
+    this.chainBed.connect(this.reverbSend);
+    this.chainSynth = rattle;
     this.beds = { water: this.waterFilter, room: [roomFilter], machine: this.machineOsc };
     void this.loadSamples();
   }
@@ -192,6 +226,7 @@ export class AudioEngine {
     };
     if (this.beds) {
       swap('water-bed', this.waterBed, this.beds.water);
+      if (this.chainSynth) swap('lift-chain', this.chainBed, this.chainSynth);
       if (swap('room-tone', this.roomBed, this.beds.room)) this.roomScale = 4;
       if (this.samples.has('machine-hum')) {
         this.machineOsc.disconnect();
@@ -207,6 +242,7 @@ export class AudioEngine {
 
   /** The machine hum from a file, when there is one (else the oscillator). */
   private machineLoop: AudioBufferSourceNode | null = null;
+  private chainSynth: AudioNode | null = null;
 
   /** Plays a sound file if one exists for `name`. Returns false to fall back to synthesis. */
   private sample(name: string, gain: number, pan: number, send: number, rate = 1): boolean {
@@ -247,6 +283,8 @@ export class AudioEngine {
     this.echoSend.gain.setTargetAtTime(0.08 + 0.32 * a.enclosed, t, tc);
     this.echoFeedback.gain.setTargetAtTime(0.18 + 0.27 * a.enclosed, t, tc);
     this.reverbSend.gain.setTargetAtTime(0.28 + 0.2 * a.enclosed, t, tc);
+    this.steamBed.gain.setTargetAtTime(0.05 * Math.min(1, a.steam ?? 0) * this.bedLevel, t, 0.06);
+    this.chainBed.gain.setTargetAtTime(0.07 * Math.min(1, a.lift ?? 0) * this.bedLevel, t, 0.1);
     const m = Math.min(1, a.machine);
     this.machineBed.gain.setTargetAtTime(0.09 * m * this.bedLevel, t, 0.08);
     if (this.machineLoop) this.machineLoop.playbackRate.setTargetAtTime(0.85 + 0.35 * m, t, 0.1);
@@ -295,6 +333,20 @@ export class AudioEngine {
         this.noiseVoice(0.7, 'lowpass', 900, 220, 0.7, 0.08, pan, 0.08, 0.3);
         this.tone(220, 216, 'sine', 1.4, 0.025, pan, 0.6, 0.3);
         return;
+      case 'rush':
+        // Far off and long: a low swell of water pouring away, mostly reverb.
+        this.noiseVoice(5.5, 'lowpass', 300, 900, 0.5, 0.16, pan * 0.4, 1.6, 1.2);
+        this.noiseVoice(4.0, 'bandpass', 600, 260, 0.8, 0.07, pan * 0.4, 1.2, 1.0);
+        return;
+      case 'liftStart':
+        this.tone(140, 90, 'triangle', 0.35, 0.16, 0, 0.5);
+        this.noiseVoice(0.4, 'bandpass', 1800, 900, 2, 0.12, 0, 0.004, 0.4);
+        return;
+      case 'liftStop':
+        this.tone(70, 40, 'sine', 0.7, 0.4, 0, 0.6);
+        this.tone(620, 600, 'triangle', 0.5, 0.05, 0, 0.6);
+        this.noiseVoice(0.35, 'lowpass', 900, 200, 0.8, 0.25, 0, 0.003, 0.5);
+        return;
       case 'death':
         if (e.cause === 'drown') this.noiseVoice(1.0, 'lowpass', 2400, 200, 0.7, 0.5, pan, 0.01, 0.6);
         else this.tone(80, 40, 'sine', 0.6, 0.4, pan, 0.6);
@@ -342,6 +394,12 @@ export class AudioEngine {
         return this.sample('press-thud', 0.8 * near, pan, 0.6);
       case 'lamp':
         return this.sample('lamp', 0.8, pan, 0.5);
+      case 'rush':
+        return this.sample('water-rush', 0.7, pan * 0.4, 1.0);
+      case 'liftStart':
+        return this.sample('lift-start', 0.7, 0, 0.5);
+      case 'liftStop':
+        return this.sample('lift-stop', 0.8, 0, 0.6);
       case 'death':
         return this.sample(e.cause === 'drown' ? 'drown' : 'death', 0.9, pan, 0.6) || (e.cause === 'drown' && this.sample('splash', 1, pan, 0.6));
       case 'respawn':

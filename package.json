@@ -14,6 +14,7 @@
     "play:machines": "node scripts/play-machines.mjs",
     "play:intake": "node scripts/play-intake.mjs",
     "play:game": "node scripts/play-game.mjs",
+    "play:zones": "node scripts/play-zones.mjs",
     "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {

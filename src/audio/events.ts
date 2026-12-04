@@ -12,6 +12,11 @@ export type SoundEvent =
   | { type: 'gate'; duration: number; x: number }
   | { type: 'thud'; x: number }
   | { type: 'lamp'; x: number }
+  /** A spillway released somewhere far off: the water rushing away. */
+  | { type: 'rush'; x: number }
+  /** A service lift setting off and coming to rest. */
+  | { type: 'liftStart' }
+  | { type: 'liftStop' }
   | { type: 'death'; cause: string; x: number }
   | { type: 'respawn' };
 
@@ -25,4 +30,8 @@ export interface Ambience {
   machine: number;
   /** Runner's depth in water (0 = dry). */
   depth: number;
+  /** Steam jets near the listener (0 = none, 1 = a full jet close by). */
+  steam?: number;
+  /** A lift or counterweight chain running (0 = still, 1 = full speed). */
+  lift?: number;
 }

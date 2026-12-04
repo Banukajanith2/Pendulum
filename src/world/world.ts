@@ -38,6 +38,8 @@ export class World {
   deaths = 0;
   /** The runner reached the zone's exit. */
   finished = false;
+  /** The water when the current checkpoint was reached (chases reset to it on death). */
+  private chaseMark: { checkpoint: object | null; level: number; furthest: number } = { checkpoint: null, level: 0, furthest: 0 };
 
   constructor(level: LevelData, tuning: Tuning = TUNING) {
     this.level = level;
@@ -48,11 +50,14 @@ export class World {
     c.waterY = this.water?.level ?? -Infinity;
     this.lamps = new LampTrail(level.lamps ?? []);
     c.onInteractEnd = (i) => {
-      if (i.obj.opens) this.gates.open(i.obj.opens);
-      if (i.obj.releases) this.lamps.light(i.obj.releases, this.time);
+      // A spillway lever only counts once held (see step); one-shots act when they finish.
+      const spillway = i.obj.type === 'lever' && !!i.obj.releases;
+      if (i.obj.opens && !spillway) this.gates.open(i.obj.opens);
+      if (i.obj.releases && !spillway) this.lamps.light(i.obj.releases, this.time);
       this.onInteractEnd?.(i);
     };
     this.applyParts();
+    this.markChase();
   }
 
   step(dt: number, input: ControlInput): void {
@@ -62,14 +67,36 @@ export class World {
     this.time += dt;
     c.update(dt, input);
     if (!wasDead && c.mode === 'dead') this.deaths++;
-    if (wasDead && c.mode !== 'dead') this.machines.snap(c.x); // respawned: nobody rides
-    else this.machines.update(c.x);
+    if (wasDead && c.mode !== 'dead') {
+      this.machines.snap(c.x); // respawned: nobody rides
+      this.resetChase();
+    } else this.machines.update(c.x);
+    // A spillway lever: held pulled long enough, the spillway is released.
+    const i = c.interaction;
+    if (i?.phase === 'act' && i.obj.releases && i.obj.type === 'lever' && i.t >= c.t.interact.lever.releaseHold) {
+      this.lamps.light(i.obj.releases, this.time);
+      if (i.obj.opens) this.gates.open(i.obj.opens);
+    }
+    if (c.checkpoint !== this.chaseMark.checkpoint) this.markChase();
     this.gates.update(dt);
     this.applyParts();
-    if (c.mode !== 'dead') this.water?.update(c.x, dt, c.t.water.riseSpeed);
+    if (c.mode !== 'dead') this.water?.update(c.x, dt, c.t.water.riseSpeed, c.y);
     else if (this.water) this.water.prevLevel = this.water.level;
     const exit = this.level.exit;
     if (exit && !this.finished && c.mode !== 'dead' && Math.abs(c.x - exit.x) < 0.6 && c.y >= exit.y) this.finished = true;
+  }
+
+  private markChase(): void {
+    const w = this.water;
+    this.chaseMark = { checkpoint: this.controller.checkpoint, level: w?.level ?? 0, furthest: w?.furthest ?? 0 };
+  }
+
+  /** Chase zones: a retry starts with the water where it stood at the checkpoint. */
+  private resetChase(): void {
+    const w = this.water;
+    if (!w?.chases) return;
+    w.level = w.prevLevel = this.chaseMark.level;
+    w.furthest = this.chaseMark.furthest;
   }
 
   /** Back to the last checkpoint after a death (the death screen's Retry). */
@@ -116,6 +143,17 @@ export class World {
     this.retry();
     c.prevX = c.x;
     c.prevY = c.y;
+    this.markChase();
+  }
+
+  /**
+   * Starts this zone carrying the climb so far (lamps lit in earlier zones, play time and
+   * falls), at the zone's own start.
+   */
+  carryIn(s: { lamps: readonly string[]; playTime: number; deaths: number }): void {
+    this.lamps.restore(s.lamps);
+    this.time = s.playTime;
+    this.deaths = s.deaths;
   }
 
   /** Dev/tests: stand the runner at x (on the highest ground there, or at y). */

@@ -16,8 +16,9 @@ import { ViewerScene } from './scene/viewer';
 installPendulumFog(); // before any material compiles
 
 // URL params (dev and scripted screenshots):
-//   ?scene=intro (default) | menu | intake   the game: title sequence, straight to the
-//                 menu, or straight into a new game of the Intake Hall
+//   ?scene=intro (default) | menu | intake | pumps | shafts   the game: title sequence,
+//                 straight to the menu, or straight into a zone (zones 2 and 3 start with the
+//                 earlier lamps lit)
 //   ?scene=corridor|machines|look|gallery|viewer   a dev scene instead of the game
 //   ?x=<n>        intake/corridor/machines: runner start x; look/gallery: camera start x
 //   ?dist=<n>     look test: camera distance (close-ups)
@@ -32,8 +33,12 @@ const layout = params.get('layout');
 const renderer = createRenderer();
 const input = new Input();
 const post = new PostFX(renderer);
+const ZONE_SCENES = ['intake', 'pumps', 'shafts'];
+const zoneParam = ZONE_SCENES.indexOf(initial);
 const game = new Game(input, post, initial === 'intake' ? 'play' : initial === 'menu' ? 'menu' : 'intro');
-if (initial === 'intake' && xParam !== null) game.play?.teleport(startX);
+if (zoneParam > 0) game.startZone(zoneParam);
+const yParam = params.get('y');
+if (zoneParam >= 0 && xParam !== null) game.play?.teleport(startX, yParam !== null ? Number(yParam) : undefined);
 
 // Dev scenes, built only when first used (dev builds or ?scene=...).
 const devFactories: Record<string, () => GameScene> = {
@@ -67,7 +72,7 @@ debug.onToggle = (on) => {
 
 bindResize(renderer, [game.menuScene.camera], (w, h, pr) => post.setSize(w, h, pr));
 // The level's camera is created per game: keep its aspect right every frame.
-const fitCamera = (s: GameScene): void => {
+const fitCamera = (s: Pick<GameScene, 'camera'>): void => {
   const aspect = renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight);
   if (Math.abs(s.camera.aspect - aspect) > 1e-4) {
     s.camera.aspect = aspect;

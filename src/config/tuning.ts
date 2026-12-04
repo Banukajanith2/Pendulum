@@ -81,6 +81,8 @@ export const TUNING = {
       /** Pulled angle (toward the runner, radians) and time to pull it. */
       pull: 0.45,
       pullTime: 0.4,
+      /** A spillway lever (`releases`) counts as released once held pulled this long (s). */
+      releaseHold: 1.1,
     },
     valve: {
       /** One-shot: both hands on the rim, a full turn with re-grips. */
@@ -117,6 +119,8 @@ export const TUNING = {
     /** Crushed: the runner squashes to fit under the part (its standing height, s to squash). */
     crushVisualHeight: 1.32,
     crushSquashTime: 0.07,
+    /** A steam jet shorter than this is harmless (a wisp at the nozzle). */
+    minJet: 0.08,
   },
 
   /** Flood water (levels are data: LevelData.water). */
@@ -161,6 +165,16 @@ export const TUNING = {
     /** Faint idle sway (units) and its speed. */
     sway: 0.035,
     swaySpeed: 0.35,
+    /** Climbs (camera zones with climbLead): how fast the upward look-ahead eases (1/s). */
+    climbLeadLag: 1.4,
+  },
+
+  /** The service lift between zones (no gameplay): ride time and fades (s), rise (units). */
+  transition: {
+    duration: 7.5,
+    fadeIn: 1.0,
+    fadeOut: 1.2,
+    rise: 34,
   },
 
   anim: {

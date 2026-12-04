@@ -38,6 +38,7 @@ A file that needs more than a 10× boost stays a little quiet: re-export it loud
 | `water-bed`     | the flood: low water lapping, always under everything          |
 | `room-tone`     | the space: low drone / distant machinery hum                   |
 | `machine-hum`   | a machine moving (its speed follows the press); silence = still |
+| `lift-chain`    | a lift or counterweight chain running (service lift, shafts)   |
 
 ## One-shots
 
@@ -58,6 +59,9 @@ A file that needs more than a 10× boost stays a little quiet: re-export it loud
 | `respawn`       | back at the checkpoint, as the screen fades in                |
 | `drip`          | a drop hitting the water (echoes in tunnels)                  |
 | `valve`         | turning a valve wheel (about 2 s)                             |
+| `lift-start`    | a service lift setting off (a clank)                          |
+| `lift-stop`     | a service lift coming to rest at the top (a heavy clunk)      |
+| `water-rush`    | a spillway released far away: water pouring off (about 5 s)   |
 | `lever`         | pulling a lever                                               |
 | `gate`          | the sluice gate grinding open (about 2.5 s)                   |
 | `press-thud`    | a press starting to move (again after resting ≥ 0.35 s)       |

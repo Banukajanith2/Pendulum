@@ -35,6 +35,8 @@ export interface Gate extends Rect {
   id: string;
   rise: number;
   openTime: number;
+  /** 'sluice' (default): a deep slab; 'cage': a lift cage's barred door. */
+  look?: 'sluice' | 'cage';
 }
 
 /**
@@ -43,16 +45,39 @@ export interface Gate extends Rect {
  */
 export interface WaterDef {
   keys: readonly (readonly [number, number])[];
+  /**
+   * Chase sections: while the runner is inside [x0, x1] (and below `upTo`, if set) the
+   * water also climbs with time at `rate` (units/s), on top of the ratchet. Dying in a
+   * chase puts the water back where it was at the last checkpoint.
+   */
+  creep?: readonly WaterCreep[];
+}
+
+export interface WaterCreep {
+  x0: number;
+  x1: number;
+  /** Only while the runner is at least this high (climbs pass over the same x twice). */
+  y0?: number;
+  rate: number;
+  /** The creep stops once the water reaches this height. */
+  upTo?: number;
+  /** The chase opens with the water surging up the shaft to `to` at `rate` (units/s). */
+  surge?: { to: number; rate: number };
 }
 
 /** Camera framing over a stretch of the level: tighter in tunnels, wider in halls. */
 export interface CameraZone {
   x0: number;
   x1: number;
+  /** Optional height band (zones over the same x at different heights: a climb). */
+  y0?: number;
+  y1?: number;
   distance: number;
   height: number;
   /** Ambient and shaft light multiplier (tunnels are darker; the lamp carries them). */
   light?: number;
+  /** Climbs: extra upward look-ahead while the runner climbs or rides upward. */
+  climbLead?: number;
 }
 
 /** A pipe that drips into the water (x, and the height the drops fall from). */
@@ -100,9 +125,16 @@ export interface Interactable {
   wear?: number;
 }
 
+/**
+ * Checkpoints are reached in list order: a later one counts once the runner stands (or
+ * climbs) at about its height and has passed its x going `dir` (default +1, rightward),
+ * within `reach` of it (default: anywhere past it). Climbs that double back use dir −1.
+ */
 export interface Checkpoint {
   x: number;
   y: number;
+  dir?: 1 | -1;
+  reach?: number;
 }
 
 export interface LevelData {

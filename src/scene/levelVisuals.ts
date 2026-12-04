@@ -131,11 +131,17 @@ export function buildGates(scene: Scene, material: MeshLambertMaterial, gates: r
     const cx = (g.x0 + g.x1) / 2;
     const w = g.x1 - g.x0;
     // Guides either side of the leaf, from the floor into the roof.
-    for (const dx of [-w / 2 - 0.12, w / 2 + 0.12]) b.box(0.14, h + g.rise + 0.4, 0.3, PALETTE.dark, { x: cx + dx, y: g.bottom + (h + g.rise) / 2, z: -0.95 });
+    if (g.look !== 'cage') for (const dx of [-w / 2 - 0.12, w / 2 + 0.12]) b.box(0.14, h + g.rise + 0.4, 0.3, PALETTE.dark, { x: cx + dx, y: g.bottom + (h + g.rise) / 2, z: -0.95 });
     const leaf = new GeoBuilder();
-    leaf.box(w, h, 2.4, PALETTE.mid, { y: h / 2, z: -0.1 }, { bottom: 0.5 });
-    for (let y = 0.35; y < h; y += 0.6) leaf.box(w + 0.08, 0.1, 2.44, PALETTE.dark, { y, z: -0.1 });
-    leaf.box(w + 0.1, 0.12, 2.5, PALETTE.light, { y: 0.06, z: -0.1 });
+    if (g.look === 'cage') {
+      // A barred door across the cage's depth: rails top, middle and bottom, bars between.
+      for (const y of [0.05, h * 0.5, h - 0.05]) leaf.box(w + 0.04, 0.07, 1.3, PALETTE.mid, { y });
+      for (let z = -0.6; z <= 0.61; z += 0.15) leaf.box(0.04, h, 0.03, PALETTE.dark, { y: h / 2, z });
+    } else {
+      leaf.box(w, h, 2.4, PALETTE.mid, { y: h / 2, z: -0.1 }, { bottom: 0.5 });
+      for (let y = 0.35; y < h; y += 0.6) leaf.box(w + 0.08, 0.1, 2.44, PALETTE.dark, { y, z: -0.1 });
+      leaf.box(w + 0.1, 0.12, 2.5, PALETTE.light, { y: 0.06, z: -0.1 });
+    }
     const group = new Group();
     group.position.set(cx, g.bottom, 0);
     group.add(new Mesh(leaf.build(), material));

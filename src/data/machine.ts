@@ -75,6 +75,58 @@ export interface LiftDef extends MachineBase {
   wheel: { x: number; y: number; z: number; radius: number };
   /** Counterweight top at phase 0 (it falls by the deck's rise). */
   counterTop: number;
+  /**
+   * A counterweight you can stand on: a solid block centred under the wheel's left edge
+   * (half width, height). It rises walking the opposite way to the deck.
+   */
+  counter?: { halfWidth: number; height: number };
+  /** Visual: a service-lift cage around the deck (the zone transitions). */
+  cage?: boolean;
 }
 
-export type MachineDef = PressDef | LiftDef;
+/**
+ * Pump piston: a column rising out of a sump, its head top between `from` (phase 0) and
+ * `to` (phase 1). The whole column is solid down to `baseY`, so it is a wall from the
+ * side and a platform on top. A flywheel beside it turns with the runner's progress.
+ */
+export interface PistonDef extends MachineBase {
+  kind: 'piston';
+  x0: number;
+  x1: number;
+  from: number;
+  to: number;
+  baseY: number;
+  /** Flywheel radius (visual cue; 0 = none). */
+  flywheel?: number;
+}
+
+/**
+ * Steam vent: a jet from a nozzle at height `y`, going up (dir 1) or down (dir −1), as long
+ * as `length` × phase. The jet is lethal once longer than TUNING.vent.minJet. No solids.
+ */
+export interface VentDef extends MachineBase {
+  kind: 'vent';
+  x0: number;
+  x1: number;
+  y: number;
+  dir: 1 | -1;
+  length: number;
+}
+
+/**
+ * Crane hoist: a load (a platform) on a cable from a jib, its top between `low` and `high`.
+ * Like a lift deck it crushes against `floorY` when too low to stand under.
+ */
+export interface CraneDef extends MachineBase {
+  kind: 'crane';
+  x0: number;
+  x1: number;
+  thickness: number;
+  low: number;
+  high: number;
+  floorY: number;
+  /** Jib: mast at x (standing on mastBaseY), arm at height y, depth z. */
+  jib: { x: number; y: number; z: number; mastBaseY: number };
+}
+
+export type MachineDef = PressDef | LiftDef | PistonDef | VentDef | CraneDef;

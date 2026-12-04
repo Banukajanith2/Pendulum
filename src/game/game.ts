@@ -1,14 +1,17 @@
 import { AudioEngine } from '../audio/audio';
+import type { Ambience } from '../audio/events';
 import type { Input } from '../core/input';
-import { INTAKE_HALL } from '../data/intakeHall';
 import type { Envelope } from '../audio/level';
 import { lampLevel, lampLevelFromSound } from '../props/lampCurves';
 import type { PostFX } from '../render/postfx';
 import type { ControlAction, ControlInput } from '../runner/controller';
 import { createIntakeHall } from '../scene/intakeHall';
 import type { PlayScene } from '../scene/play';
+import { LiftTransition } from '../scene/transition';
 import { Menus, type MenuItem } from '../ui/menus';
+import { resumeTarget, slotWhere, type Carry } from './progress';
 import { AutoSaves, type KeyValueStore, type SaveSlot } from './saves';
+import { ZONES } from './zones';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from './settings';
 
 /** The game's name and tagline (the only text before the menus). */
@@ -17,7 +20,16 @@ export const TAGLINE = 'Someone has to keep it swinging.';
 /** The credit under the main menu. */
 export const AUTHOR = { name: 'Banuka Janith', url: 'https://banukajanith2.github.io/Portfolio/' };
 
-type State = 'prompt' | 'intro' | 'menu' | 'playing' | 'paused' | 'ending';
+type State = 'prompt' | 'intro' | 'menu' | 'playing' | 'paused' | 'transition' | 'ending';
+
+/** What the game draws: a level, the menu's level, or the lift between zones. */
+interface Drawn {
+  readonly scene: PlayScene['scene'];
+  readonly camera: PlayScene['camera'];
+  render(alpha: number): number;
+  fade(): number;
+  ambience(): Ambience;
+}
 
 /** No input: the menu's runner just stands there holding the lamp. */
 const STILL: ControlInput = { held: (_a: ControlAction) => false, pressed: (_a: ControlAction) => false };
@@ -52,6 +64,11 @@ export class Game {
   readonly menuScene: PlayScene;
   /** The level being played (null at the menu). */
   play: PlayScene | null = null;
+  /** Which zone `play` is (index into ZONES). */
+  zone = 0;
+  /** The lift ride between zones (null otherwise). */
+  transition: LiftTransition | null = null;
+  private nextZone: { index: number; carry: Carry } | null = null;
   state: State = 'prompt';
   private stateTime = 0;
   private playFade = 0;
@@ -83,6 +100,12 @@ export class Game {
     else this.menus.showPrompt(true);
   }
 
+  /** Dev and scripts: start zone `index` directly (with the earlier lamps already lit). */
+  startZone(index: number): void {
+    const lamps = ZONES.slice(0, index).flatMap((z) => (z.level.lamps ?? []).map((l) => l.id));
+    this.startPlay(null, index, index > 0 ? { lamps, playTime: 0, deaths: 0 } : null);
+  }
+
   // ------------------------------------------------------------------ frame
 
   update(dt: number): void {
@@ -100,8 +123,17 @@ export class Game {
         this.endAt = this.stateTime;
         this.autosave(true);
       }
-      if (this.endAt >= 0 && this.stateTime - this.endAt > 1.6) this.showEnding();
+      if (this.endAt >= 0 && this.stateTime - this.endAt > 1.6) {
+        if (this.zone + 1 < ZONES.length) this.startTransition();
+        else this.showEnding();
+      }
       this.playFade = Math.max(0, this.playFade - dt / 0.8);
+    } else if (this.state === 'transition' && this.transition) {
+      this.transition.update(dt);
+      if (this.transition.done && this.nextZone) {
+        const n = this.nextZone;
+        this.startPlay(null, n.index, n.carry);
+      }
     } else if (this.state !== 'paused' && this.state !== 'ending') {
       this.menuScene.update(dt);
     }
@@ -118,7 +150,15 @@ export class Game {
   }
 
   /** The scene to draw now, its fade, and the open spot (the title's lamp). */
-  frame(alpha: number): { scene: PlayScene; t: number; fade: number; hole: { x: number; y: number; r: number } | null } {
+  frame(alpha: number): { scene: Drawn; t: number; fade: number; hole: { x: number; y: number; r: number } | null } {
+    if (this.state === 'transition' && this.transition) {
+      const tr = this.transition;
+      const t = tr.render(alpha);
+      this.audio.setBedLevel(1);
+      this.audio.setAmbience(tr.ambience());
+      this.menus.setHints([]);
+      return { scene: tr, t, fade: tr.fade(), hole: null };
+    }
     const playing = this.play && (this.state === 'playing' || this.state === 'paused' || this.state === 'ending');
     const scene = playing ? this.play! : this.menuScene;
     if (scene === this.play) scene.hintsEnabled = this.settings.hints && this.state === 'playing';
@@ -168,6 +208,8 @@ export class Game {
 
   private toMenu(immediate = false): void {
     this.disposePlay();
+    this.transition?.dispose();
+    this.transition = null;
     this.state = 'menu';
     this.stateTime = immediate ? INTRO.menu : 0;
     this.menus.showPrompt(false);
@@ -203,7 +245,7 @@ export class Game {
         items.push({ label: 'Empty', disabled: true });
         continue;
       }
-      const where = s.complete ? 'Chapter complete' : s.checkpointIndex === 0 ? 'The beginning' : `Checkpoint ${s.checkpointIndex}`;
+      const where = slotWhere(s);
       const when = new Date(s.savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
       items.push({ label: s.zoneName, sub: `${where}  ·  ${clock(s.world.playTime)} played  ·  ${when}`, onSelect: () => this.load(s) });
     }
@@ -276,38 +318,63 @@ export class Game {
     });
   }
 
-  private showEnding(): void {
+  /** The chapter's end (after the last built zone): the climb so far, back to the menu. */
+  private showEnding(stats?: { time: number; deaths: number; lamps: number }): void {
     if (this.state === 'ending') return;
+    const w = this.play?.world;
+    const s = stats ?? { time: w?.time ?? 0, deaths: w?.deaths ?? 0, lamps: w?.lamps.lit().length ?? 0 };
     this.state = 'ending';
-    const w = this.play!.world;
     const body = document.createElement('div');
     const lead = document.createElement('p');
     lead.className = 'lead';
-    lead.textContent = 'Above you, the first lamp still burns. The climb goes on.';
-    const stats = document.createElement('div');
-    stats.className = 'stats';
-    stats.textContent = `${clock(w.time)} in the hall  ·  ${w.deaths} ${w.deaths === 1 ? 'fall' : 'falls'}`;
-    body.append(lead, stats);
-    this.menus.show({ layout: 'center', heading: INTAKE_HALL.name ?? 'The Intake Hall', body, items: [{ label: 'Main Menu', onSelect: () => this.toMenu() }] });
+    lead.textContent = 'Below you, the lamps still burn. The climb goes on.';
+    const line = document.createElement('div');
+    line.className = 'stats';
+    line.textContent = `${clock(s.time)} climbing  ·  ${s.deaths} ${s.deaths === 1 ? 'fall' : 'falls'}  ·  ${s.lamps} ${s.lamps === 1 ? 'lamp' : 'lamps'} lit`;
+    body.append(lead, line);
+    const last = ZONES[ZONES.length - 1]!.level;
+    this.menus.show({ layout: 'center', heading: last.name ?? 'The climb', body, items: [{ label: 'Main Menu', onSelect: () => this.toMenu() }] });
   }
 
   newGame(): void {
-    this.startPlay(null);
+    this.startPlay(null, 0, null);
   }
 
   private load(slot: SaveSlot): void {
-    this.startPlay(slot);
+    const r = resumeTarget(slot);
+    if (r.kind === 'ending') {
+      this.disposePlay();
+      this.menus.hide();
+      this.showEnding({ time: slot.world.playTime, deaths: slot.world.deaths, lamps: slot.world.lamps.length });
+      return;
+    }
+    this.startPlay(r.restore ? slot : null, r.index, r.carry);
   }
 
-  private startPlay(slot: SaveSlot | null): void {
+  /** The level's end: ride the service lift up to the next zone. */
+  private startTransition(): void {
+    const w = this.play!.world;
+    this.nextZone = { index: this.zone + 1, carry: { lamps: w.lamps.lit(), playTime: w.time, deaths: w.deaths } };
     this.disposePlay();
+    this.transition?.dispose();
+    this.transition = new LiftTransition();
+    this.transition.onSound = (e) => this.audio.play(e);
+    this.state = 'transition';
+    this.stateTime = 0;
+  }
+
+  private startPlay(slot: SaveSlot | null, index: number, carry: Carry | null): void {
+    this.disposePlay();
+    this.transition?.dispose();
+    this.transition = null;
+    this.nextZone = null;
     this.menus.hide();
     this.menus.showPrompt(false);
-    const p = createIntakeHall(this.input);
-    if (slot) {
-      p.world.restore(slot.world);
-      p.afterRestore();
-    }
+    this.zone = Math.max(0, Math.min(ZONES.length - 1, index));
+    const p = ZONES[this.zone]!.create(this.input);
+    if (slot) p.world.restore(slot.world);
+    else if (carry) p.world.carryIn(carry);
+    p.afterRestore();
     this.play = p;
     this.wireSound(p);
     this.applySettings();
@@ -335,10 +402,11 @@ export class Game {
     if (!p) return;
     const w = p.world;
     const cp = w.controller.checkpoint;
+    const z = ZONES[this.zone]!;
     this.saves.push({
-      zone: 'intake',
-      zoneName: INTAKE_HALL.name ?? 'The Intake Hall',
-      checkpointIndex: Math.max(0, INTAKE_HALL.checkpoints.indexOf(cp)),
+      zone: z.id,
+      zoneName: z.level.name ?? z.id,
+      checkpointIndex: Math.max(0, z.level.checkpoints.indexOf(cp)),
       complete,
       savedAt: Date.now(),
       world: w.snapshot(),
@@ -393,6 +461,7 @@ export class Game {
     finish: (): void => {
       if (this.play) this.play.world.finished = true;
     },
+    zone: (i: number): void => this.startZone(i),
     autosave: (): void => this.autosave(false),
     clearSaves: (): void => this.saves.clear(),
     replayIntro: (): void => {

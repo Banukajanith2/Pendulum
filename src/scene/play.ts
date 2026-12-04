@@ -34,6 +34,8 @@ export interface DecorView {
   runnerX: number;
   runnerY: number;
   furthestX: number;
+  /** Seconds since a lamp lit (its spillway released): −1 not yet, ∞ lit before. */
+  lampAge(id: string): number;
 }
 export type Decor = (ctx: DecorContext) => ((t: number, view: DecorView) => void) | void;
 
@@ -111,6 +113,9 @@ export class PlayScene implements GameScene {
   private stepDistance = 0;
   private rungDistance = 0;
   private machineSpeed = 0;
+  private chainSpeed = 0;
+  private steamLevel = 0;
+  private sinceSurge = 99;
   /** Seconds each machine has stood still (its start sound needs a rest first). */
   private readonly machineStill = new Map<string, number>();
   private wasActing = false;
@@ -129,7 +134,7 @@ export class PlayScene implements GameScene {
 
   // Camera state (fixed step) and its previous value for interpolation; the framing
   // (distance, height) eases between camera zones.
-  private cam = { x: 0, y: 0, lead: 0, anchorY: 0, distance: TUNING.camera.distance, height: TUNING.camera.height, light: 1 };
+  private cam = { x: 0, y: 0, lead: 0, anchorY: 0, distance: TUNING.camera.distance, height: TUNING.camera.height, light: 1, climb: 0 };
   private prevCam = { x: 0, y: 0, distance: TUNING.camera.distance, light: 1 };
   private time = 0;
   private prevTime = 0;
@@ -304,15 +309,31 @@ export class PlayScene implements GameScene {
     // Machines: how fast any real machine moves; its sound the moment it starts moving
     // after standing still (walking on keeps it moving: no repeats until it rests).
     let speed = 0;
+    let chain = 0;
+    let steam = 0;
     this.machines.states.forEach((m, i) => {
-      if (m.def.inert) return;
-      const moving = Math.abs(m.phase - phases[i]!) > 1e-6;
-      speed = Math.max(speed, Math.abs(m.phase - phases[i]!) / dt);
-      const still = this.machineStill.get(m.def.id) ?? 99;
-      if (moving && still >= TUNING.machines.soundRest) emit?.({ type: 'thud', x: (m.def.x0 + m.def.x1) / 2 });
-      this.machineStill.set(m.def.id, moving ? 0 : still + dt);
+      const d = m.def;
+      if (d.inert) return;
+      const mx = (d.x0 + d.x1) / 2;
+      const rate = Math.abs(m.phase - phases[i]!) / dt;
+      if (d.kind === 'vent') {
+        // Hiss: how much of the jet is blowing, by how close it is.
+        steam = Math.max(steam, m.phase / (1 + Math.abs(mx - c.x) / 4));
+        return;
+      }
+      if (d.kind === 'lift' || d.kind === 'crane') {
+        chain = Math.max(chain, rate);
+        return;
+      }
+      const moving = rate > 1e-6 / dt;
+      speed = Math.max(speed, rate);
+      const still = this.machineStill.get(d.id) ?? 99;
+      if (moving && still >= TUNING.machines.soundRest) emit?.({ type: 'thud', x: mx });
+      this.machineStill.set(d.id, moving ? 0 : still + dt);
     });
     this.machineSpeed += (speed - this.machineSpeed) * Math.min(1, dt * 10);
+    this.chainSpeed += (chain - this.chainSpeed) * Math.min(1, dt * 8);
+    this.steamLevel += (steam - this.steamLevel) * Math.min(1, dt * 12);
     // Gates starting to open, lamps lighting.
     for (const g of this.world.gates.states) {
       if (g.opening && !this.gatesOpening.has(g.def.id)) {
@@ -325,6 +346,15 @@ export class PlayScene implements GameScene {
       this.litLamps.add(id);
       const slot = this.world.lamps.slots.find((k) => k.id === id);
       emit?.({ type: 'lamp', x: slot?.x ?? c.x });
+      // A far spillway: the water rushes away in the distance first.
+      if (slot && !slot.near) emit?.({ type: 'rush', x: slot.x });
+    }
+    // The water surging (a chase starting): a roar from below, at most every few seconds.
+    const wl = this.world.water;
+    this.sinceSurge += dt;
+    if (wl && (wl.level - wl.prevLevel) / dt > 1 && this.sinceSurge > 6) {
+      this.sinceSurge = 0;
+      emit?.({ type: 'rush', x: c.x });
     }
     if (!emit) return;
     // Interactions: the object's sound as its animation starts.
@@ -367,6 +397,8 @@ export class PlayScene implements GameScene {
       enclosed: Math.min(1, Math.max(0, (13.5 - this.cam.distance) / 3)),
       machine: this.machineSpeed,
       depth: level === undefined ? 0 : Math.max(0, level - c.y),
+      steam: this.steamLevel,
+      lift: Math.min(1, this.chainSpeed * 1.5),
     };
   }
 
@@ -453,7 +485,7 @@ export class PlayScene implements GameScene {
     }
     this.runner.root.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
     this.animator.apply(alpha);
-    this.rig?.render(alpha);
+    this.rig?.render(alpha, t);
     this.world.gates.states.forEach((g, i) => {
       this.gateGroups[i]!.position.y = g.def.bottom + g.prevLift + (g.lift - g.prevLift) * alpha;
     });
@@ -485,7 +517,16 @@ export class PlayScene implements GameScene {
       this.drips?.render(t, w.level, cx);
     }
     const furthestX = w?.furthest ?? c.x;
-    this.decorUpdate?.(t, { runnerX: this.runner.root.position.x, runnerY: this.runner.root.position.y, furthestX });
+    const lamps = this.world.lamps;
+    this.decorUpdate?.(t, {
+      runnerX: this.runner.root.position.x,
+      runnerY: this.runner.root.position.y,
+      furthestX,
+      lampAge: (id) => {
+        const at = lamps.litAt.get(id);
+        return at === undefined ? (lamps.isLit(id) ? Infinity : -1) : this.world.time - at;
+      },
+    });
     this.farRunners?.update(t, furthestX);
     this.lampTrail?.render(t);
     this.backdrop.setTime(t);
@@ -502,10 +543,15 @@ export class PlayScene implements GameScene {
   // ------------------------------------------------------------------ camera
 
   /** The framing for the runner's x: its camera zone, or the default. */
-  private zoneFraming(): { distance: number; height: number; light: number } {
-    const x = this.controller.x;
-    const z = this.level.camera?.find((k) => x >= k.x0 && x < k.x1);
-    return { distance: z?.distance ?? TUNING.camera.distance, height: z?.height ?? TUNING.camera.height, light: z?.light ?? 1 };
+  private zoneFraming(): { distance: number; height: number; light: number; climbLead: number } {
+    const { x, y } = this.controller;
+    const z = this.level.camera?.find((k) => x >= k.x0 && x < k.x1 && y >= (k.y0 ?? -Infinity) && y < (k.y1 ?? Infinity));
+    return {
+      distance: z?.distance ?? TUNING.camera.distance,
+      height: z?.height ?? TUNING.camera.height,
+      light: z?.light ?? 1,
+      climbLead: z?.climbLead ?? 0,
+    };
   }
 
   private updateCamera(dt: number): void {
@@ -527,8 +573,12 @@ export class PlayScene implements GameScene {
     if (c.y > this.cam.anchorY + C.deadZoneY) this.cam.anchorY = c.y - C.deadZoneY;
     else if (c.y < this.cam.anchorY - C.deadZoneY) this.cam.anchorY = c.y + C.deadZoneY;
     if (c.grounded || c.mode === 'climb') this.cam.anchorY += (c.y - this.cam.anchorY) * (1 - Math.exp(-2 * dt));
+    // Climbs: look further up while going up (a ladder, a rising platform, a jump).
+    const rising = (c.mode === 'climb' && c.vy > 0) || c.platformVy > 0.05 || (c.mode === 'air' && c.vy > 0);
+    const climbTarget = zone.climbLead * (rising ? 1 : 0.55);
+    this.cam.climb += (climbTarget - this.cam.climb) * (1 - Math.exp(-C.climbLeadLag * dt));
     const tx = c.x + this.cam.lead;
-    const ty = this.cam.anchorY + this.cam.height;
+    const ty = this.cam.anchorY + this.cam.height + this.cam.climb;
     this.cam.x += (tx - this.cam.x) * (1 - Math.exp(-C.lagX * dt));
     this.cam.y += (ty - this.cam.y) * (1 - Math.exp(-C.lagY * dt));
   }
@@ -544,6 +594,7 @@ export class PlayScene implements GameScene {
 
   /** After restoring a save: camera on the runner, and fade in like a respawn. */
   afterRestore(): void {
+    for (const id of this.world.lamps.lit()) this.litLamps.add(id); // already burning: no sound
     this.snapCamera();
     this.sinceRespawn = 0;
   }
@@ -560,11 +611,12 @@ export class PlayScene implements GameScene {
     const zone = this.zoneFraming();
     const k = this.cinematic;
     if (k) {
-      this.cam = { x: k.camX, y: k.camY, lead: 0, anchorY: c.y, distance: k.distance, height: zone.height, light: zone.light };
+      this.cam = { x: k.camX, y: k.camY, lead: 0, anchorY: c.y, distance: k.distance, height: zone.height, light: zone.light, climb: 0 };
       this.prevCam = { x: k.camX, y: k.camY, distance: k.distance, light: zone.light };
       return;
     }
-    this.cam = { x: c.x, y: c.y + zone.height, lead: 0, anchorY: c.y, distance: zone.distance, height: zone.height, light: zone.light };
+    const climb = zone.climbLead * 0.55;
+    this.cam = { x: c.x, y: c.y + zone.height + climb, lead: 0, anchorY: c.y, distance: zone.distance, height: zone.height, light: zone.light, climb };
     this.prevCam = { x: this.cam.x, y: this.cam.y, distance: zone.distance, light: zone.light };
   }
 }

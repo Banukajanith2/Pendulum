@@ -8,6 +8,8 @@ export class LampTrail {
   readonly slots: readonly LampSlot[];
   /** Lamp id → time it lit (−∞ for lamps lit before the player got there). */
   readonly litAt = new Map<string, number>();
+  /** Lamps lit in earlier zones (not slots here): kept so saves carry the whole trail. */
+  private readonly carried = new Set<string>();
 
   constructor(slots: readonly LampSlot[]) {
     this.slots = slots;
@@ -15,7 +17,7 @@ export class LampTrail {
   }
 
   isLit(id: string): boolean {
-    return this.litAt.has(id);
+    return this.litAt.has(id) || this.carried.has(id);
   }
 
   /** Lights a lamp (a spillway was released) at time `t`. Already lit: no change. */
@@ -29,12 +31,16 @@ export class LampTrail {
     for (const s of this.slots) if (s.litAtStart) this.litAt.set(s.id, -Infinity);
   }
 
+  /** Every lit lamp of the whole climb (this zone's and the ones carried in). */
   lit(): string[] {
-    return [...this.litAt.keys()];
+    return [...new Set([...this.carried, ...this.litAt.keys()])];
   }
 
-  /** Restores saved lamps (already burning: no ignition). */
+  /** Restores saved lamps (already burning: no ignition); others are carried along. */
   restore(ids: readonly string[]): void {
-    for (const id of ids) if (this.slots.some((s) => s.id === id)) this.litAt.set(id, -Infinity);
+    for (const id of ids) {
+      if (this.slots.some((s) => s.id === id)) this.litAt.set(id, -Infinity);
+      else this.carried.add(id);
+    }
   }
 }

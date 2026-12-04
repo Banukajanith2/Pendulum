@@ -305,10 +305,19 @@ export class RunnerController {
     else if (this.waterY - this.y > this.t.water.drownDepth) this.die('drown');
   }
 
-  /** The furthest checkpoint passed while standing or climbing at about its height. */
+  /**
+   * The latest checkpoint (in list order) passed while standing or climbing at about its
+   * height: past its x in its direction, and within its reach.
+   */
   private updateCheckpoint(): void {
-    for (const c of this.level.checkpoints) {
-      if (this.x >= c.x && c.x > this.checkpoint.x - EPS && Math.abs(this.y - c.y) < 0.6) this.checkpoint = c;
+    const list = this.level.checkpoints;
+    for (let i = list.length - 1; i > list.indexOf(this.checkpoint); i--) {
+      const c = list[i]!;
+      const past = (this.x - c.x) * (c.dir ?? 1) >= -EPS;
+      if (past && Math.abs(this.x - c.x) <= (c.reach ?? Infinity) && Math.abs(this.y - c.y) < 0.6) {
+        this.checkpoint = c;
+        return;
+      }
     }
   }
 
