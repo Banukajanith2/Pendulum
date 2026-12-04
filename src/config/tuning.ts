@@ -65,8 +65,15 @@ export const TUNING = {
   lever: {
     /** How close (x) the runner must be to grab a lever. */
     grabRange: 0.6,
-    /** Where the runner stands while holding it: this far from the lever's base. */
-    gripDistance: 0.42,
+    /** Where the runner stands while holding it: this far from the lever's base, chosen so
+     *  the pulled handle's grip sits at arm's reach. */
+    gripDistance: 0.6,
+    /** Handle: pivot height above the floor, pivot-to-grip length, how far it tilts toward
+     *  the runner when pulled (radians, from upright) and how fast (1/s). */
+    pivotY: 0.5,
+    gripHeight: 0.62,
+    pull: 0.45,
+    pullSpeed: 6,
   },
 
   death: {

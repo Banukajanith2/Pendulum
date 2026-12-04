@@ -15,6 +15,41 @@ export interface AnimInput {
   landTime: number;
   climbDistance: number;
   deathTime: number;
+  /**
+   * While holding a lever: the handle's grip point relative to the feet, in the runner's
+   * facing frame (dx > 0 is in front, whichever way the runner faces). The arms aim at it.
+   */
+  grip?: { dx: number; dy: number } | null;
+}
+
+/** Body measurements the arm aiming needs (match runner/model.ts). */
+const RIG = { hipY: 0.42, shoulderX: 0.01, shoulderY: 0.84, armReach: 0.46 };
+
+/**
+ * Arm joint angle (about z, relative to the torso) that points a straight arm from the
+ * shoulder at the target (dx, dy measured from the feet in the facing frame), given the
+ * torso lean and whole-body tilt. Rz(θ) turns the hanging arm (0, −1) to (sin θ, −cos θ).
+ */
+export function aimArm(dx: number, dy: number, torso: number, bodyTilt: number, bodyY = 0): number {
+  // Shoulder position: the hip, plus the torso-local shoulder offset rotated by the lean.
+  const lean = torso + bodyTilt;
+  const ox = RIG.shoulderX;
+  const oy = RIG.shoulderY - RIG.hipY;
+  const sx = ox * Math.cos(lean) - oy * Math.sin(lean);
+  const sy = RIG.hipY + bodyY + ox * Math.sin(lean) + oy * Math.cos(lean);
+  const world = Math.atan2(dx - sx, -(dy - sy));
+  return world - lean;
+}
+
+/** Where a straight arm at `angle` (relative to the torso) puts the hand, from the feet. */
+export function handPosition(angle: number, torso: number, bodyTilt: number, bodyY = 0): { x: number; y: number } {
+  const lean = torso + bodyTilt;
+  const ox = RIG.shoulderX;
+  const oy = RIG.shoulderY - RIG.hipY;
+  const sx = ox * Math.cos(lean) - oy * Math.sin(lean);
+  const sy = RIG.hipY + bodyY + ox * Math.sin(lean) + oy * Math.cos(lean);
+  const w = angle + lean;
+  return { x: sx + Math.sin(w) * RIG.armReach, y: sy - Math.cos(w) * RIG.armReach };
 }
 
 /** Joint angles (radians, about z) and body offsets for one frame. */
@@ -172,7 +207,7 @@ export class RunnerAnimator {
       case 'climb':
         return this.climbPose(s);
       case 'lever':
-        return this.leverPose();
+        return this.leverPose(s);
       case 'dead':
         return this.deathPose(s);
       default:
@@ -259,19 +294,26 @@ export class RunnerAnimator {
     return p;
   }
 
-  private leverPose(): Pose {
+  private leverPose(s: AnimInput): Pose {
     const p = idlePose();
-    // Both hands on the handle at chest height, leaning back against it, feet braced.
-    const pull = 0.05 * Math.sin(this.time * 2.2);
-    p.armFront = 1.55 + pull;
-    p.armBack = 1.65 + pull;
-    p.torso = 0.22 + pull * 0.5;
-    p.head = -0.05;
+    // Leaning back against the handle, feet braced, both hands on its grip. The arms aim
+    // at the handle's actual grip point, so they meet it from either side as it moves.
+    const pull = 0.04 * Math.sin(this.time * 2.2);
+    p.torso = 0.2 + pull;
+    p.head = 0.05;
     p.legFront = 0.38;
     p.kneeFront = -0.12;
     p.legBack = -0.3;
     p.kneeBack = -0.25;
     p.bodyY = -0.03;
+    if (s.grip) {
+      const angle = aimArm(s.grip.dx, s.grip.dy, p.torso, p.bodyTilt, p.bodyY);
+      p.armFront = angle;
+      p.armBack = angle + 0.06;
+    } else {
+      p.armFront = 1.55;
+      p.armBack = 1.65;
+    }
     return p;
   }
 

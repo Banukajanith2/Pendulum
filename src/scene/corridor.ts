@@ -28,6 +28,9 @@ import type { GameScene } from './types';
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
 const HALF_PI = Math.PI / 2;
 
+/** Lever handle geometry and pull (see TUNING.lever). */
+const LEVER = TUNING.lever;
+
 /**
  * Step 4 test corridor: the playable runner in a short level of platforms, gaps, a step,
  * a ladder to a one-way ledge and a lever. Visuals are built from the same level data
@@ -49,7 +52,8 @@ export class CorridorScene implements GameScene {
   private readonly backdrop = createBackdrop(this.camera);
   private readonly shaft: Mesh;
   private readonly bigGear: Mesh;
-  private readonly leverHandles: { group: Group; x: number }[] = [];
+  /** Lever handles: current tilt (fixed step) and the previous one for interpolation. */
+  private readonly leverHandles: { group: Group; x: number; y: number; angle: number; prev: number }[] = [];
   private readonly lampPos = new Vector3();
   private readonly lampBase: number;
   private seed = 4000;
@@ -119,7 +123,23 @@ export class CorridorScene implements GameScene {
     c.update(dt, this.input);
     if (wasDead && c.mode !== 'dead') this.snapCamera(); // respawned
 
+    // Lever handles: upright at rest; held, they tilt toward whoever holds them.
+    let grip: { dx: number; dy: number } | null = null;
+    for (const h of this.leverHandles) {
+      h.prev = h.angle;
+      const held = c.mode === 'lever' && c.lever?.x === h.x;
+      // Rz(θ) tips the top toward −x for θ > 0: the runner on the left faces +1.
+      const target = held ? LEVER.pull * c.facing : 0;
+      h.angle += (target - h.angle) * (1 - Math.exp(-LEVER.pullSpeed * dt));
+      if (held) {
+        const gx = h.x - Math.sin(h.angle) * LEVER.gripHeight;
+        const gy = h.y + LEVER.pivotY + Math.cos(h.angle) * LEVER.gripHeight;
+        grip = { dx: (gx - c.x) * c.facing, dy: gy - c.y };
+      }
+    }
+
     this.animator.update(dt, {
+      grip,
       mode: c.mode,
       vx: c.vx,
       vy: c.vy,
@@ -148,11 +168,7 @@ export class CorridorScene implements GameScene {
     this.camera.lookAt(cx + swayX * 0.5, cy - C.lookDown, 0);
     this.camera.updateMatrixWorld();
 
-    // Levers tilt while held.
-    for (const h of this.leverHandles) {
-      const held = c.mode === 'lever' && c.lever?.x === h.x;
-      h.group.rotation.z += ((held ? -0.7 : 0.35) - h.group.rotation.z) * 0.15;
-    }
+    for (const h of this.leverHandles) h.group.rotation.z = h.prev + (h.angle - h.prev) * alpha;
 
     this.bigGear.rotation.z = t * 0.03;
     this.backdrop.setTime(t);
@@ -299,14 +315,14 @@ export class CorridorScene implements GameScene {
       this.scene.add(baseMesh);
       // The handle pivots at the top of the base.
       const handle = new GeoBuilder();
-      handle.box(0.06, 0.75, 0.06, PALETTE.light, { y: 0.37 });
-      handle.box(0.22, 0.07, 0.07, PALETTE.light, { y: 0.75, z: 0 });
+      handle.box(0.06, LEVER.gripHeight, 0.06, PALETTE.light, { y: LEVER.gripHeight / 2 });
+      // Grip as a crossbar along z, so it reads the same from either side.
+      handle.box(0.07, 0.07, 0.24, PALETTE.light, { y: LEVER.gripHeight, z: 0 });
       const group = new Group();
-      group.position.set(l.x, l.y + 0.5, -0.3);
-      group.rotation.z = 0.35;
+      group.position.set(l.x, l.y + LEVER.pivotY, -0.3);
       group.add(new Mesh(handle.build(), material));
       this.scene.add(group);
-      this.leverHandles.push({ group, x: l.x });
+      this.leverHandles.push({ group, x: l.x, y: l.y, angle: 0, prev: 0 });
     }
   }
 }
