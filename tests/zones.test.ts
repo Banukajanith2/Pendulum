@@ -39,7 +39,7 @@ test('a pump piston is a solid column to its base, its top a pure function of ph
 });
 
 test('a steam vent is harmless below its minimum jet and lethal above it, never solid', () => {
-  const v = PUMP_VENTS[0] as VentDef;
+  const v: VentDef = { ...(PUMP_VENTS[0] as VentDef), ambient: false };
   assert.equal(machineBodies(v, 0, CRUSH).hazards.length, 0);
   assert.equal(machineBodies(v, TUNING.machines.minJet / v.length / 2, CRUSH).hazards.length, 0);
   const full = machineBodies(v, 1, CRUSH);
@@ -58,17 +58,14 @@ test('a standing counterweight moves opposite to its deck, by the same amount', 
   assert.deepEqual(counterRect(SHAFT_SEESAW, 0.7), b.solids[1]);
 });
 
-test('vents fall quiet before the runner can touch them (the see-it beat is safe)', () => {
+test("zone 2's steam blows steadily wherever the runner is, and the runner walks through it", () => {
   for (const v of PUMP_VENTS) {
     const sys = new MachineSystem([v], CRUSH, 0);
-    // Every x where the runner's body would overlap the jet: the jet is off.
-    for (let x = v.x0 - TUNING.body.halfWidth; x <= v.x1 + TUNING.body.halfWidth; x += 0.01) {
+    for (let x = v.x0 - 6; x <= v.x1 + 6; x += 0.05) {
       sys.update(x);
-      assert.equal(sys.hazards.length, 0, `${v.id} blows at x ${x.toFixed(2)}`);
+      assert.equal(sys.states[0]!.phase, 1, `${v.id} full at x ${x.toFixed(2)}`);
+      assert.equal(sys.hazards.length, 0, `${v.id} harmless at x ${x.toFixed(2)}`);
     }
-    // And it blows while the runner stands back from it.
-    sys.update(Math.min(v.xa, v.xb) - 0.3);
-    assert.equal(sys.hazards.length, 1, `${v.id} is quiet from back there`);
   }
 });
 

@@ -2,7 +2,12 @@ import type { MovingSolid, Rect } from '../data/level';
 import type { MachineDef } from '../data/machine';
 import type { ControlInput, RunnerController } from '../runner/controller';
 import { machineBodies, type MachineBodies } from './bodies';
-import { phaseAt, progressAt } from './phase';
+import { phaseAt as rangePhase, progressAt as rangeProgress } from './phase';
+
+/** Ambient steam stands at full blow; every other machine follows the runner's x. */
+const steady = (def: MachineDef): boolean => def.kind === 'vent' && !!def.ambient;
+const phaseAt = (def: MachineDef, x: number): number => (steady(def) ? 1 : rangePhase(def, x));
+const progressAt = (def: MachineDef, x: number): number => (steady(def) ? 1 : rangeProgress(def, x));
 
 export interface MachineState {
   def: MachineDef;

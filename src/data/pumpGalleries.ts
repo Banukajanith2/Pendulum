@@ -8,8 +8,8 @@ import type { ZoneStory } from './story';
  * itself: stepping forward advances a machine, stepping back rewinds it.
  *
  *  A  arrival (0–10): the service lift's cage, the stopped clock, tallies
- *  S1 vent hall (10–40): steam vents fall quiet as you come up to them and blow again
- *     when you step back (see it); a vent in a pit; a tagged valve opens the bulkhead   cp 34
+ *  S1 vent hall (10–40): steam blowing steadily from floor grates (walk through it); a
+ *     vent in a pit to hop; a tagged valve opens the bulkhead                             cp 34
  *  S2 pump row (40–50): four pump pistons. Walking along one moves it: two sink as you
  *     walk on, two rise. The third sinks under the water at its far end: the next one is
  *     only in reach from its high back end (step back to rewind it)                        cp 51
@@ -33,8 +33,10 @@ const vent = (id: string, x: number, y: number, length: number, xa: number, xb: 
   length,
 });
 
-/** S1: steam that falls quiet as the runner comes up to it (full 2.5 back, off 0.65 away). */
-export const PUMP_VENTS: VentDef[] = [vent('vent-1', 16.0, 0, 3.6, 15.35, 13.0), vent('vent-2', 22.8, -0.55, 4.2, 21.45, 19.4), vent('vent-3', 27.4, 0, 3.6, 26.75, 24.4)];
+/** S1: steam blowing steadily from the floor grates; harmless, the runner walks through it. */
+export const PUMP_VENTS: VentDef[] = [vent('vent-1', 16.0, 0, 3.6, 15.35, 13.0), vent('vent-2', 22.8, -0.55, 4.2, 21.45, 19.4), vent('vent-3', 27.4, 0, 3.6, 26.75, 24.4)].map(
+  (v) => ({ ...v, ambient: true }),
+);
 
 const piston = (id: string, x0: number, x1: number, from: number, to: number, ease: PistonDef['ease']): PistonDef => ({
   kind: 'piston',

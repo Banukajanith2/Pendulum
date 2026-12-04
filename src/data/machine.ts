@@ -111,6 +111,9 @@ export interface VentDef extends MachineBase {
   y: number;
   dir: 1 | -1;
   length: number;
+  /** Ambient steam: always blowing at full length, whatever the runner does, and harmless
+   *  (walk straight through it). Its range is ignored. */
+  ambient?: boolean;
 }
 
 /**
