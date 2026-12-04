@@ -10,14 +10,16 @@ import type { GameScene } from './scene/types';
 
 installPendulumFog(); // before any material compiles
 
-// Dev URL params: ?scene=gallery|look and ?x=<camera start x>. Used by `npm run shot`.
+// Dev URL params: ?scene=gallery|look, ?x=<camera start x>, ?dist=<camera distance> (look
+// test close-ups). Used by `npm run shot`.
 const params = new URLSearchParams(location.search);
 const startX = Number(params.get('x') ?? 0) || 0;
+const camDist = Number(params.get('dist') ?? 0) || undefined;
 
 const renderer = createRenderer();
 const input = new Input();
 const scenes = {
-  look: new LookTestScene(input, params.get('scene') === 'look' ? startX : 0),
+  look: new LookTestScene(input, params.get('scene') === 'gallery' ? 0 : startX, camDist),
   gallery: new GalleryScene(input, params.get('scene') === 'gallery' ? startX : 0),
 };
 let active: GameScene = params.get('scene') === 'gallery' ? scenes.gallery : scenes.look;

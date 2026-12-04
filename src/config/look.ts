@@ -59,9 +59,6 @@ export const LIGHTS = {
   ambient: 1.1,
   shaftColor: PALETTE.fog,
   shaft: 1.6,
-  lampColor: PALETTE.amber,
-  lamp: 150,
-  lampDecay: 2,
-  /** Hard cutoff so the lamp lights a pool, not the whole scene. */
-  lampRange: 5,
+  // The only amber light source is the runner's lamp (see config/runner.ts).
+  // World lamps are glow only: emissive bulb plus halos.
 };

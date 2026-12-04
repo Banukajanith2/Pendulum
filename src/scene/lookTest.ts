@@ -8,7 +8,6 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   PerspectiveCamera,
-  PointLight,
   Scene,
   Vector3,
   type ShaderMaterial,
@@ -22,7 +21,6 @@ import {
   cable,
   catwalk,
   chain,
-  figureStandIn,
   gear,
   girder,
   ladder,
@@ -35,6 +33,8 @@ import {
 import { createBackdrop } from '../render/backdrop';
 import { createHalo, createLightShaft } from '../render/glow';
 import { createWater, type Water } from '../render/water';
+import { createRunnerMaterial, type RunnerMaterial } from '../runner/material';
+import { createRunnerModel, type RunnerModel } from '../runner/model';
 import type { GameScene } from './types';
 
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
@@ -43,8 +43,11 @@ const HALF_PI = Math.PI / 2;
 /** Camera framing for the side-on view. Gameplay plane is z = 0. */
 const CAM = { y: 2.6, z: 16, lookDown: 0.6, fov: 35, panSpeed: 3, panLimit: 8, lag: 2.5, sway: 0.035 };
 
-/** Where the lamp bulb hangs, in world space. */
+/** Where the post lamp's bulb hangs, in world space. */
 const LAMP = V(0.35, 1.95, 0.05);
+
+/** Where the runner stands on the catwalk. */
+const RUNNER_X = -2.4;
 
 /** Where the light shaft enters and how it leans. Used to place its glint on the water. */
 const SHAFT = { x: 9, y: 21, z: -11, lean: -0.36, length: 34 };
@@ -63,9 +66,13 @@ export class LookTestScene implements GameScene {
   private readonly backdrop = createBackdrop(this.camera);
   private readonly bigGear: Mesh;
   private readonly smallGear: Mesh;
-  private readonly lampLight: PointLight;
   private readonly shaft: Mesh;
   private readonly water: Water;
+  private readonly runner: RunnerModel;
+  private readonly runnerMat: RunnerMaterial;
+  private readonly runnerLampBase: number;
+  private readonly lampPos = new Vector3();
+  private readonly camDist: number;
   private seed = 1000;
 
   private time = 0;
@@ -74,8 +81,14 @@ export class LookTestScene implements GameScene {
   private prevCamX = 0;
   private camTarget = 0;
 
-  constructor(private readonly input: Input, startX = 0) {
+  /**
+   * @param startX camera x offset at start
+   * @param camDist camera distance from the playfield (default 16). Smaller values move
+   *   in and aim at the runner, for character close-ups.
+   */
+  constructor(private readonly input: Input, startX = 0, camDist: number = CAM.z) {
     this.camX = this.prevCamX = this.camTarget = startX;
+    this.camDist = camDist;
     // Values are ignored by the Pendulum fog chunks; the object just enables USE_FOG.
     this.scene.fog = new Fog(PALETTE.fog, 1, 2);
     this.scene.add(this.backdrop.mesh);
@@ -88,15 +101,19 @@ export class LookTestScene implements GameScene {
       return mesh;
     };
 
-    // Lights: an ambient fill, the pale shaft from above, and the amber lamp. That is the
-    // two light sources the art rules allow, plus ambient.
+    // Lights: an ambient fill, the pale shaft from above, and the runner's own lamp (added
+    // with the runner below). That is the two light sources the art rules allow. Every other
+    // lamp, like the post lamp, is glow only: emissive bulb and halos, no light.
     this.scene.add(new HemisphereLight(LIGHTS.ambientSky, LIGHTS.ambientGround, LIGHTS.ambient));
     const sun = new DirectionalLight(LIGHTS.shaftColor, LIGHTS.shaft);
     sun.position.set(0.34, 0.94, 0.25).multiplyScalar(30);
     this.scene.add(sun);
-    this.lampLight = new PointLight(LIGHTS.lampColor, LIGHTS.lamp, LIGHTS.lampRange, LIGHTS.lampDecay);
-    this.lampLight.position.copy(LAMP).add(V(0, -0.15, 0.25));
-    this.scene.add(this.lampLight);
+
+    this.runnerMat = createRunnerMaterial();
+    this.runner = createRunnerModel(this.runnerMat.material);
+    this.runner.root.position.set(RUNNER_X, 0, 0.05);
+    this.runnerLampBase = this.runner.lampLight.intensity;
+    this.scene.add(this.runner.root);
 
     addBand(this.buildForeground());
     addBand(this.buildPlayfield());
@@ -142,7 +159,7 @@ export class LookTestScene implements GameScene {
     this.water = createWater({ width: 90, depth: 50, x: 0, z: -18, level: WATER_LEVEL });
     const drop = (SHAFT.y - WATER_LEVEL) / Math.cos(SHAFT.lean);
     this.water.addGlint(SHAFT.x + Math.sin(SHAFT.lean) * drop, SHAFT.z, 9, PALETTE.fog, 0.55);
-    this.water.addGlint(LAMP.x + 0.6, -6.5, 5, PALETTE.amber, 0.22); // faint lamp reflection
+    this.water.addGlint(RUNNER_X + 0.6, -6.5, 5, PALETTE.amber, 0.22); // faint reflection of the runner's lamp
     this.scene.add(this.water.group);
 
     this.placeCamera(this.camX, 0);
@@ -167,15 +184,22 @@ export class LookTestScene implements GameScene {
     this.water.update(t);
     (this.shaft.material as ShaderMaterial).uniforms.uTime!.value = t;
     // Barely-there flicker, never a strobe.
-    this.lampLight.intensity = LIGHTS.lamp * (1 + 0.04 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1));
+    this.runner.lampLight.intensity = this.runnerLampBase * (1 + 0.04 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1));
+    this.runner.root.updateMatrixWorld(true);
+    this.runnerMat.update(this.camera, this.runner.lampWorld(this.lampPos));
     return t;
   }
 
   private placeCamera(x: number, t: number): void {
     const swayY = Math.sin(t * 0.37) * CAM.sway;
     const swayX = Math.sin(t * 0.23 + 1.3) * CAM.sway * 0.6;
-    this.camera.position.set(x + swayX, CAM.y + swayY, CAM.z);
-    this.camera.lookAt(x + swayX * 0.5, CAM.y - CAM.lookDown, 0);
+    // Close-ups (camDist < default) slide down to the runner's eye line and aim at them.
+    const k = Math.min(1, Math.max(0, (this.camDist - 3) / (CAM.z - 3)));
+    const camY = 0.9 + (CAM.y - 0.9) * k;
+    const lookY = 0.65 + (CAM.y - CAM.lookDown - 0.65) * k;
+    const baseX = k < 1 ? RUNNER_X + (x - RUNNER_X) * k : x;
+    this.camera.position.set(baseX + swayX, camY + swayY, this.camDist);
+    this.camera.lookAt(baseX + swayX * 0.5, lookY, 0);
     this.camera.updateMatrixWorld();
   }
 
@@ -251,7 +275,6 @@ export class LookTestScene implements GameScene {
     chain(b, rail, LAMP.x, 2.42, LAMP.y + 0.14, LAMP.z - 0.1, 0.07);
     b.cylinder(0.02, 0.12, 0.08, 6, rail, { x: LAMP.x, y: LAMP.y + 0.11, z: LAMP.z }); // hood
 
-    figureStandIn(b, PALETTE.black, -1.15, 0, 0.05);
     return b;
   }
 
