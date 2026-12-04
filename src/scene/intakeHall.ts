@@ -124,12 +124,20 @@ function intakeDecor({ scene, material, seed }: DecorContext): (t: number, view:
   }
   near.addColored(girder({ seed: seed(), length: 40, size: 0.55, tone: PALETTE.dark }), { x: 53, y: 8.2, z: -1.2 });
   near.addColored(pipeRun({ seed: seed(), points: [V(34, 5.6, -0.6), V(72, 5.6, -0.6)], radius: 0.16, tone: PALETTE.dark, flangeEvery: 2.6, endFlanges: false }));
-  // The press bay: a wall behind it and a grate in front (it is scenery, not reachable).
-  near.box(5.4, 4.6, 0.3, wallTone, { x: 63.2, y: 1.8, z: -4.0 }, { bottom: 0.5 });
-  near.box(5.4, 0.3, 1.8, PALETTE.dark, { x: 63.2, y: 4.1, z: -3.1 });
-  for (let x = 60.7; x <= 65.8; x += 0.24) near.box(0.04, 3.6, 0.04, PALETTE.dark, { x, y: 1.8, z: -2.2 });
-  near.box(5.2, 0.08, 0.08, PALETTE.dark, { x: 63.2, y: 3.62, z: -2.2 });
-  near.box(5.2, 0.08, 0.08, PALETTE.dark, { x: 63.2, y: 0.4, z: -2.2 });
+  // The machine floor behind a fence: one continuous grate along the whole lower floor,
+  // from the gantry's end to the chamber wall, with posts, rails and a lintel. Open to
+  // the fog behind, so the demonstration press works there as a dark silhouette
+  // (scenery, unreachable).
+  const fx0 = 57.6;
+  const fx1 = 72.0;
+  const fcx = (fx0 + fx1) / 2;
+  const fw = fx1 - fx0;
+  near.box(fw, 0.5, 2.3, PALETTE.dark, { x: fcx, y: 4.15, z: -3.15 }, { under: 0.6 });
+  for (let x = fx0 + 0.12; x <= fx1 - 0.1; x += 0.34) near.box(0.03, 3.5, 0.03, PALETTE.dark, { x, y: 1.75, z: -2.2 });
+  for (let x = fx0; x <= fx1 + 0.01; x += 2.4) near.box(0.12, 3.9, 0.12, PALETTE.black, { x, y: 1.95, z: -2.2 });
+  for (const y of [0.35, 3.55]) near.box(fw, 0.08, 0.08, PALETTE.black, { x: fcx, y, z: -2.2 });
+  // Closing the ends: a pier where the gantry ends, and into the chamber's back wall.
+  for (const x of [fx0 - 0.2, fx1 + 0.2]) near.box(0.4, 4.9, 2.2, PALETTE.dark, { x, y: 1.75, z: -3.15 });
 
   // The far hall: a long gantry where another runner crosses, a door at its end.
   far.addColored(truss({ seed: seed(), length: 40, height: 1.2, depth: 1.0, panel: 1.4, chord: 0.16, tone: PALETTE.mid, pattern: 'warren' }), { x: 54, y: S.farRunner.y - 0.65, z: S.farRunner.z });

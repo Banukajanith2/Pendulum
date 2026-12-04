@@ -52,8 +52,8 @@ export const DEMO_PRESS: PressDef = {
   raised: 2.3,
   lowered: 0.05,
   floorY: 0,
-  z: -3.1,
-  housingY: 3.5,
+  z: -2.95,
+  housingY: 3.4,
   drive: [{ a: [58.5, 0.45], b: [61.5, 0.45], z: -2.5, radius: 0.16 }],
 };
 
