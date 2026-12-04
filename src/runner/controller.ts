@@ -165,7 +165,7 @@ export class RunnerController {
     if (this.mode === 'dead') return;
 
     for (const h of hazards) {
-      if (this.overlaps(h, this.x, this.y)) return this.crush(h.top);
+      if (this.overlaps(h, this.x, this.y)) return h.cause ? this.die(h.cause) : this.crush(h.top);
     }
     for (const m of movers) {
       if (m.oneWay || !this.overlaps(m, this.x, this.y)) continue;

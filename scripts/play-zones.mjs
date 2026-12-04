@@ -64,17 +64,25 @@ const holdUntil = async (keys, cond, label) => {
 if (which !== 'shafts') {
   // ---- Zone 2.
   await moment('true', 'z2-arrival');
-  // The vent hall: full from back here, quiet as we come up.
-  await tp(12.6, 0); await settle(30);
-  await moment('true', 'z2-vent-far');
-  await holdUntil(['KeyD'], 'c.x > 14.6', 'vent approach');
-  await moment('true', 'z2-vent-near');
-  // The pit vent: jump at the edge.
-  await tp(20.4, 0); await settle(20);
-  await k.down('KeyD');
-  await freezeWhen('c.x > 22.15', 'pit edge'); await k.down('Space'); await resume();
-  await moment("c.mode === 'air' && c.x > 22.8", 'z2-pit-jump');
-  await k.up('Space'); await k.up('KeyD');
+  // The vent hall: the iron vent blows; the crank before it shuts it off.
+  await tp(10.6, 0); await settle(30);
+  await moment('true', 'z2-vent-live');
+  await holdUntil(['KeyD'], 'c.x > 12.2', 'to the crank');
+  await k.press('KeyE');
+  await moment("c.interaction && c.interaction.phase === 'act' && c.interaction.t > 1.0", 'z2-crank');
+  await moment("s.world.machines.stopped.has('vent-1') && s.world.time - s.world.machines.stopped.get('vent-1') > 0.6", 'z2-vent-dying');
+  // The pit vent blows on a timer: wait at the edge for it to go quiet, then jump.
+  await tp(22.15, 0); await settle(10);
+  await moment("s.machines.states.find((m) => m.def.id === 'vent-2').phase > 0.95", 'z2-pit-blowing');
+  await freezeWhen("(() => { const c = s.machines.states.find((m) => m.def.id === 'vent-2').def.cycle; const k = s.world.time % (c.on + c.off); return k > c.on + 0.03 && k < c.on + 0.5; })()", 'pit quiet');
+  await k.down('KeyD'); await k.down('Space'); await resume();
+  await moment("c.mode === 'air' && c.x > 22.7", 'z2-pit-jump');
+  await freezeWhen("c.mode === 'ground' && c.x > 23.6", 'landed'); await k.up('Space'); await k.up('KeyD'); await resume();
+  // The second crank, for the second iron vent.
+  await tp(24.4, 0); await settle(10);
+  await moment('true', 'z2-crank2');
+  await k.press('KeyE');
+  await freezeWhen("s.world.machines.stopped.has('vent-3')", 'crank 2'); await resume();
   // The valve opens the bulkhead.
   await tp(29.4, 0); await settle(20);
   await k.press('KeyE');

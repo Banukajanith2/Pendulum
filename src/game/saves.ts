@@ -50,6 +50,7 @@ function valid(s: unknown): s is SaveSlot {
     (w.water === null || isNum(w.water)) &&
     isStrArr(w.gates) &&
     isStrArr(w.lamps) &&
+    (w.stopped === undefined || isStrArr(w.stopped)) &&
     isNum(w.playTime) &&
     isNum(w.deaths)
   );

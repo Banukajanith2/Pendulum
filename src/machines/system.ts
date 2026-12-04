@@ -2,12 +2,8 @@ import type { MovingSolid, Rect } from '../data/level';
 import type { MachineDef } from '../data/machine';
 import type { ControlInput, RunnerController } from '../runner/controller';
 import { machineBodies, type MachineBodies } from './bodies';
-import { phaseAt as rangePhase, progressAt as rangeProgress } from './phase';
-
-/** Ambient steam stands at full blow; every other machine follows the runner's x. */
-const steady = (def: MachineDef): boolean => def.kind === 'vent' && !!def.ambient;
-const phaseAt = (def: MachineDef, x: number): number => (steady(def) ? 1 : rangePhase(def, x));
-const progressAt = (def: MachineDef, x: number): number => (steady(def) ? 1 : rangeProgress(def, x));
+import { TUNING } from '../config/tuning';
+import { cyclePhase, phaseAt as rangePhase, progressAt as rangeProgress } from './phase';
 
 export interface MachineState {
   def: MachineDef;
@@ -32,16 +28,42 @@ export class MachineSystem {
   movers: MovingSolid[] = [];
   hazards: Rect[] = [];
   readonly crushHeight: number;
+  /** World time (s), for timed vents and vents dying down; set before each update. */
+  time = 0;
+  /** Vents shut off (by their crank): id → time it was shut (−∞: already off on load). */
+  readonly stopped = new Map<string, number>();
 
   constructor(defs: readonly MachineDef[], crushHeight: number, x: number) {
     this.crushHeight = crushHeight;
     this.states = defs.map((def) => {
-      const phase = phaseAt(def, x);
-      const u = progressAt(def, x);
+      const phase = this.phaseAt(def, x);
+      const u = this.progressAt(def, x);
       const bodies = def.inert ? { solids: [], hazards: [] } : machineBodies(def, phase, crushHeight);
       return { def, u, phase, prevU: u, prevPhase: phase, bodies };
     });
     this.snap(x);
+  }
+
+  /** Shuts a vent off for good (it dies down over TUNING.machines.ventShutTime). */
+  stop(id: string, time: number): void {
+    if (!this.stopped.has(id)) this.stopped.set(id, time);
+  }
+
+  /** A machine's phase with the runner at x: most follow x; vents may run steady or on a
+   *  timer instead, and die down once shut. */
+  phaseAt(def: MachineDef, x: number): number {
+    if (def.kind !== 'vent') return rangePhase(def, x);
+    let p = def.steady ? 1 : def.cycle ? cyclePhase(def.cycle, this.time) : rangePhase(def, x);
+    const shut = this.stopped.get(def.id);
+    if (shut !== undefined) {
+      const k = Math.min(1, Math.max(0, (this.time - shut) / TUNING.machines.ventShutTime));
+      p *= 1 - k * k * (3 - 2 * k);
+    }
+    return p;
+  }
+
+  private progressAt(def: MachineDef, x: number): number {
+    return def.kind === 'vent' && (def.steady || def.cycle) ? 1 : rangeProgress(def, x);
   }
 
   /** Poses every machine for the runner at x; parts move from where they were. */
@@ -51,8 +73,8 @@ export class MachineSystem {
     for (const s of this.states) {
       s.prevU = s.u;
       s.prevPhase = s.phase;
-      s.u = progressAt(s.def, x);
-      s.phase = phaseAt(s.def, x);
+      s.u = this.progressAt(s.def, x);
+      s.phase = this.phaseAt(s.def, x);
       const before = s.bodies;
       s.bodies = s.def.inert ? { solids: [], hazards: [] } : machineBodies(s.def, s.phase, this.crushHeight);
       s.bodies.solids.forEach((b, i) => {

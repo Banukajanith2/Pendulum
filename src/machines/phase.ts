@@ -1,4 +1,4 @@
-import type { Ease, MachineBase } from '../data/machine';
+import type { Ease, MachineBase, VentCycle } from '../data/machine';
 
 /**
  * The core mechanic, pure: phase(x) = ease(clamp((x − xa) / (xb − xa), 0, 1)).
@@ -89,4 +89,17 @@ export function xForPhase(m: MachineBase, phase: number): number {
     else hi = mid;
   }
   return m.xa + hi * (m.xb - m.xa);
+}
+
+/**
+ * A timed vent's phase at world time t: 1 while on, 0 while off, smoothstep ramps of
+ * `ramp` s at each switch (the ramps sit inside the on time). Pure: same t, same phase.
+ */
+export function cyclePhase(c: VentCycle, t: number): number {
+  const period = c.on + c.off;
+  const k = ((((t + (c.offset ?? 0)) % period) + period) % period);
+  if (k >= c.on) return 0;
+  const r = Math.min(c.ramp, c.on / 2);
+  const v = k < r ? k / r : k > c.on - r ? (c.on - k) / r : 1;
+  return v * v * (3 - 2 * v);
 }

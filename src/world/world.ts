@@ -28,6 +28,8 @@ export interface WorldSnapshot {
   water: number | null;
   gates: string[];
   lamps: string[];
+  /** Vents shut off (optional: older saves have none). */
+  stopped?: string[];
   playTime: number;
   deaths: number;
 }
@@ -69,6 +71,7 @@ export class World {
     c.onInteractEnd = (i) => {
       // A spillway lever only counts once held (see step); one-shots act when they finish.
       const spillway = i.obj.type === 'lever' && !!i.obj.releases;
+      if (i.obj.stops) this.machines.stop(i.obj.stops, this.time);
       if (i.obj.opens && !spillway) this.gates.open(i.obj.opens);
       if (i.obj.releases && !spillway) this.lamps.light(i.obj.releases, this.time);
       this.onInteractEnd?.(i);
@@ -83,6 +86,7 @@ export class World {
     const wasDead = c.mode === 'dead';
     c.waterY = this.water?.level ?? -Infinity;
     this.time += dt;
+    this.machines.time = this.time;
     c.update(dt, input);
     if (!wasDead && c.mode === 'dead') this.deaths++;
     if (wasDead && c.mode !== 'dead') {
@@ -129,6 +133,7 @@ export class World {
     this.time += dt;
     r.t += dt;
     r.prevOffset = r.offset;
+    this.machines.time = this.time;
     if (r.kind === 'arrive') {
       r.offset = -L.arriveDrop * (1 - smooth01(r.t / L.arriveTime));
     } else {
@@ -181,6 +186,7 @@ export class World {
       water: this.water?.level ?? null,
       gates: this.gates.states.filter((g) => g.opening).map((g) => g.def.id),
       lamps: this.lamps.lit(),
+      stopped: [...this.machines.stopped.keys()],
       playTime: this.time,
       deaths: this.deaths,
     };
@@ -201,11 +207,12 @@ export class World {
     }
     this.gates.update(0);
     this.lamps.restore(s.lamps);
+    for (const id of s.stopped ?? []) this.machines.stop(id, -Infinity);
     if (this.water) {
       this.water.furthest = Math.max(this.water.furthest, s.furthestX);
       if (s.water !== null) this.water.level = this.water.prevLevel = Math.max(this.water.level, s.water);
     }
-    this.time = s.playTime;
+    this.time = this.machines.time = s.playTime;
     this.deaths = s.deaths;
     this.retry();
     c.prevX = c.x;

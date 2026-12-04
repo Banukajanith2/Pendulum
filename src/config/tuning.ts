@@ -121,6 +121,8 @@ export const TUNING = {
     crushSquashTime: 0.07,
     /** A steam jet shorter than this is harmless (a wisp at the nozzle). */
     minJet: 0.08,
+    /** A vent shut off by its crank dies down over this long (s). */
+    ventShutTime: 1.4,
   },
 
   /** Flood water (levels are data: LevelData.water). */

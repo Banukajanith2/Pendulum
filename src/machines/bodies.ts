@@ -77,11 +77,11 @@ export function machineBodies(m: MachineDef, phase: number, crushHeight: number)
   }
   if (m.kind === 'vent') {
     const jet = ventJet(m, phase);
-    if (m.ambient || jet < TUNING.machines.minJet) return { solids: [], hazards: [] };
+    if (jet < TUNING.machines.minJet) return { solids: [], hazards: [] };
     // A little narrower than the grate: grazing its edge is not a death.
     const x0 = m.x0 + 0.08;
     const x1 = m.x1 - 0.08;
-    return { solids: [], hazards: [m.dir > 0 ? { x0, x1, bottom: m.y, top: m.y + jet } : { x0, x1, bottom: m.y - jet, top: m.y }] };
+    return { solids: [], hazards: [m.dir > 0 ? { x0, x1, bottom: m.y, top: m.y + jet, cause: 'steam' } : { x0, x1, bottom: m.y - jet, top: m.y, cause: 'steam' }] };
   }
   if (m.kind === 'crane') {
     const top = craneTop(m, phase);

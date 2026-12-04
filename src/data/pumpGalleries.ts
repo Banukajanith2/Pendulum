@@ -8,8 +8,9 @@ import type { ZoneStory } from './story';
  * itself: stepping forward advances a machine, stepping back rewinds it.
  *
  *  A  arrival (0–10): the service lift's cage, the stopped clock, tallies
- *  S1 vent hall (10–40): steam blowing steadily from floor grates (walk through it); a
- *     vent in a pit to hop; a tagged valve opens the bulkhead                             cp 34
+ *  S1 vent hall (10–40): lethal steam from iron floor vents, each shut by the crank before
+ *     it; a vent in a pit that blows on a timer (time the jump); a tagged valve opens the
+ *     bulkhead                                                                            cp 34
  *  S2 pump row (40–50): four pump pistons. Walking along one moves it: two sink as you
  *     walk on, two rise. The third sinks under the water at its far end: the next one is
  *     only in reach from its high back end (step back to rewind it)                        cp 51
@@ -33,10 +34,15 @@ const vent = (id: string, x: number, y: number, length: number, xa: number, xb: 
   length,
 });
 
-/** S1: steam blowing steadily from the floor grates; harmless, the runner walks through it. */
-export const PUMP_VENTS: VentDef[] = [vent('vent-1', 16.0, 0, 3.6, 15.35, 13.0), vent('vent-2', 22.8, -0.55, 4.2, 21.45, 19.4), vent('vent-3', 27.4, 0, 3.6, 26.75, 24.4)].map(
-  (v) => ({ ...v, ambient: true }),
-);
+/**
+ * S1: the iron floor vents blow steadily (lethal) until the crank before each one shuts
+ * it; the vent in the pit blows on a timer, so the jump over it is timed.
+ */
+export const PUMP_VENTS: VentDef[] = [
+  { ...vent('vent-1', 16.0, 0, 3.6, 15.35, 13.0), steady: true },
+  { ...vent('vent-2', 22.8, -0.55, 4.2, 21.45, 19.4), cycle: { on: 1.6, off: 1.5, ramp: 0.25 } },
+  { ...vent('vent-3', 28.2, 0, 3.6, 27.55, 25.2), steady: true },
+];
 
 const piston = (id: string, x0: number, x1: number, from: number, to: number, ease: PistonDef['ease']): PistonDef => ({
   kind: 'piston',
@@ -114,6 +120,9 @@ export const PUMP_GALLERIES: LevelData = {
   ],
   ladders: [{ x: 64.0, y0: 4.6, y1: 8.4 }],
   interactables: [
+    // A crank a few steps before each iron vent shuts its steam off.
+    { id: 'crank-v1', type: 'crank', x: 12.8, y: 0, side: 1, stops: 'vent-1' },
+    { id: 'crank-v3', type: 'crank', x: 25.2, y: 0, side: 1, stops: 'vent-3' },
     { id: 'valve-2', type: 'valve', x: 30.6, y: 0, side: 1, opens: 'bulkhead', wear: 0.35 },
     { id: 'spill-2', type: 'lever', x: 88.6, y: 8.4, side: 1, releases: 'lamp-2', opens: 'cage-2' },
   ],
@@ -125,6 +134,8 @@ export const PUMP_GALLERIES: LevelData = {
   machines: [...PUMP_VENTS, ...PUMP_ROW, WELL_PUMP, WELL_PRESS],
   checkpoints: [
     { x: 1.9, y: 0 },
+    { x: 18.6, y: 0 }, // past the first vent
+    { x: 24.0, y: 0 }, // over the pit
     { x: 34.2, y: 0 },
     { x: 51.0, y: 2.0 },
     { x: 66.5, y: 8.4 },
@@ -170,5 +181,5 @@ export const PUMP_STORY: ZoneStory = {
   // Another runner crosses the far hall to a spillway wheel and stays: their lamp lights
   // when this zone's spillway is released.
   farRunners: [{ id: 'far-2', trigger: 60, points: [[52, 4.4, -42], [75.45, 4.4, -42]], speed: 1.5 }],
-  foreground: [9.0, 26.0, 56.5, 82.5],
+  foreground: [9.0, 19.2, 56.5, 82.5], // clear of the cranks, the valve and the pit
 };

@@ -102,7 +102,9 @@ export interface PistonDef extends MachineBase {
 
 /**
  * Steam vent: a jet from a nozzle at height `y`, going up (dir 1) or down (dir −1), as long
- * as `length` × phase. The jet is lethal once longer than TUNING.vent.minJet. No solids.
+ * as `length` × phase. The jet is lethal once longer than TUNING.machines.minJet. No
+ * solids. Position-driven by default; `steady` or `cycle` instead (see below), and an
+ * interactable can shut it off for good (`Interactable.stops`).
  */
 export interface VentDef extends MachineBase {
   kind: 'vent';
@@ -111,9 +113,19 @@ export interface VentDef extends MachineBase {
   y: number;
   dir: 1 | -1;
   length: number;
-  /** Ambient steam: always blowing at full length, whatever the runner does, and harmless
-   *  (walk straight through it). Its range is ignored. */
-  ambient?: boolean;
+  /** Blows at full length whatever the runner does (its range is ignored), until an
+   *  interactable `stops` it. */
+  steady?: boolean;
+  /** Blows on a timer instead (its range is ignored): `on` s, then `off` s, each switch
+   *  ramping over `ramp` s; `offset` shifts the cycle (world time). Time the crossing. */
+  cycle?: VentCycle;
+}
+
+export interface VentCycle {
+  on: number;
+  off: number;
+  ramp: number;
+  offset?: number;
 }
 
 /**

@@ -9,6 +9,7 @@ import { PUMP_GALLERIES as Z2, PUMP_VENTS } from '../src/data/pumpGalleries';
 import { resumeTarget, slotWhere, ZONE_IDS } from '../src/game/progress';
 import type { SaveSlot } from '../src/game/saves';
 import { counterRect, machineBodies } from '../src/machines/bodies';
+import { cyclePhase } from '../src/machines/phase';
 import { MachineSystem } from '../src/machines/system';
 import { WaterRatchet, waterTarget } from '../src/world/water';
 import { World } from '../src/world/world';
@@ -39,7 +40,7 @@ test('a pump piston is a solid column to its base, its top a pure function of ph
 });
 
 test('a steam vent is harmless below its minimum jet and lethal above it, never solid', () => {
-  const v: VentDef = { ...(PUMP_VENTS[0] as VentDef), ambient: false };
+  const v: VentDef = { ...(PUMP_VENTS[0] as VentDef), steady: false };
   assert.equal(machineBodies(v, 0, CRUSH).hazards.length, 0);
   assert.equal(machineBodies(v, TUNING.machines.minJet / v.length / 2, CRUSH).hazards.length, 0);
   const full = machineBodies(v, 1, CRUSH);
@@ -58,29 +59,72 @@ test('a standing counterweight moves opposite to its deck, by the same amount', 
   assert.deepEqual(counterRect(SHAFT_SEESAW, 0.7), b.solids[1]);
 });
 
-test("zone 2's steam blows steadily wherever the runner is, and the runner walks through it", () => {
-  for (const v of PUMP_VENTS) {
-    const sys = new MachineSystem([v], CRUSH, 0);
-    for (let x = v.x0 - 6; x <= v.x1 + 6; x += 0.05) {
-      sys.update(x);
-      assert.equal(sys.states[0]!.phase, 1, `${v.id} full at x ${x.toFixed(2)}`);
-      assert.equal(sys.hazards.length, 0, `${v.id} harmless at x ${x.toFixed(2)}`);
-    }
-  }
+test('a timed vent: on, then off, ramping at each switch, the same at the same time', () => {
+  const c = { on: 1.6, off: 1.5, ramp: 0.25 };
+  assert.equal(cyclePhase(c, 0), 0);
+  assert.equal(cyclePhase(c, 0.8), 1);
+  assert.equal(cyclePhase(c, 2.0), 0);
+  assert.ok(cyclePhase(c, 0.1) > 0 && cyclePhase(c, 0.1) < 1);
+  assert.equal(cyclePhase(c, 0.8 + 3.1 * 7), cyclePhase(c, 0.8));
 });
 
 // ------------------------------------------------------------------ zone 2: the pump galleries
 
-test('zone 2 S1: past the vents, over the pit, through the bulkhead with the tagged valve', () => {
+const VENT2 = PUMP_VENTS.find((v) => v.id === 'vent-2')!;
+/** The pit vent has just gone quiet (the most time to cross). */
+const pitQuiet = (w: World): boolean => {
+  const c = VENT2.cycle!;
+  const k = (w.time + (c.offset ?? 0)) % (c.on + c.off);
+  return k > c.on + 0.05 && k < c.on + 0.25;
+};
+const crank = (stops: string): Move => ({ hold: [], press: ['interact'], until: (w) => w.machines.states.find((m) => m.def.id === stops)!.phase === 0 && w.controller.mode === 'ground', name: `crank ${stops}`, for: 6 });
+
+test('zone 2 S1: crank each iron vent off, time the jump over the pit vent, open the bulkhead', () => {
   ok(
     play(Z2, { x: 10, y: 0 }, [
-      { hold: ['right'], until: at.xAbove(22.2), name: 'to the pit' },
+      { hold: ['right'], until: at.xAbove(12.3), name: 'to the first crank' },
+      crank('vent-1'),
+      { hold: ['right'], until: at.xAbove(21.4), name: 'through the dead vent, to the pit' },
+      { hold: [], until: pitQuiet, name: 'wait for the pit vent to go quiet', for: 5 },
+      { hold: ['right'], until: at.xAbove(22.2), name: 'to the edge' },
       jump('right', at.xAbove(23.7), 'pit'),
+      { hold: ['right'], until: at.xAbove(24.7), name: 'to the second crank' },
+      crank('vent-3'),
       { hold: ['right'], until: at.xAbove(29.4), name: 'to the valve' },
       { hold: [], press: ['interact'], until: (w) => w.gates.isOpen('bulkhead') && w.gates.states[0]!.t >= 1, name: 'valve', for: 6 },
       { hold: ['right'], until: at.xAbove(34.3), name: 'through' },
     ]),
   );
+});
+
+test('zone 2 S1: walking into a live iron vent kills; the pit vent kills a jump made while it blows', () => {
+  const r = play(Z2, { x: 13.5, y: 0 }, [{ hold: ['right'], until: at.xAbove(17), for: 3 }]);
+  assert.ok(!r.ok && r.failed!.includes('steam'), `steam kills: ${r.failed}`);
+  const blowing = (w: World): boolean => {
+    const c = VENT2.cycle!;
+    const k = (w.time + (c.offset ?? 0)) % (c.on + c.off);
+    return k > 0.3 && k < 0.5;
+  };
+  const j = play(Z2, { x: 21.6, y: 0 }, [
+    { hold: [], until: blowing, for: 5 },
+    { hold: ['right'], until: at.xAbove(22.2) },
+    jump('right', at.xAbove(23.7), 'pit while blowing'),
+  ]);
+  assert.ok(!j.ok, 'jumping into the blowing vent fails');
+});
+
+test('a shut vent stays shut: through deaths and in the save', () => {
+  const r = play(Z2, { x: 12.4, y: 0 }, [crank('vent-1')]);
+  ok(r);
+  const w = r.world;
+  w.controller.die('debug');
+  const input = new FakeInput();
+  for (let i = 0; i < 90; i++) w.step(DT, input);
+  assert.ok(w.machines.stopped.has('vent-1'));
+  const again = new World(Z2);
+  again.restore(w.snapshot());
+  again.step(DT, input);
+  assert.equal(again.machines.states.find((m) => m.def.id === 'vent-1')!.phase, 0);
 });
 
 test('zone 2 S2: pumps sink and rise as you walk them; the sunk end of pump 3 is a dead end', () => {

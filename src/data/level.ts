@@ -13,6 +13,8 @@ export interface Rect {
   x1: number;
   bottom: number;
   top: number;
+  /** A hazard's death cause other than a crush (e.g. 'steam': no squash). */
+  cause?: string;
 }
 
 /** A solid axis-aligned rectangle. `top` is the walkable surface. */
@@ -122,6 +124,8 @@ export interface Interactable {
   side: 1 | -1;
   /** A gate this object opens once used (one-shots open it when they finish). */
   opens?: string;
+  /** A steam vent (machine id) this object shuts off once used. */
+  stops?: string;
   /** A spillway lamp this object lights once used (a released spillway). */
   releases?: string;
   /** Valves: tag wear, 0 = crisp new brass, 1 = worn smooth. */
