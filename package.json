@@ -13,7 +13,8 @@
     "play": "node scripts/play-corridor.mjs",
     "play:machines": "node scripts/play-machines.mjs",
     "play:intake": "node scripts/play-intake.mjs",
-    "play:game": "node scripts/play-game.mjs"
+    "play:game": "node scripts/play-game.mjs",
+    "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"
