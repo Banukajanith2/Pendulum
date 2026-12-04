@@ -18,6 +18,7 @@ import { PALETTE } from '../config/palette';
 import { RUNNER_IDLE as P, RUNNER_LOOK as L } from '../config/runner';
 import { GeoBuilder, insideOut, mixHex } from '../kit';
 import { createHalo } from '../render/glow';
+import { tailControlPoints, tailFillerGeometry, tailGeometry, tailRadiusAt } from './tail';
 
 /**
  * The runner (v4): the v1 body (oversized A-line rust-red work coat with placket, patch
@@ -169,79 +170,8 @@ const HOOD: [number, number][] = [
   [0.0, 0.405],
 ];
 
-/**
- * The hood's point grows out of the BACK of the head (not the top): vertices on the
- * back of the dome are pulled out along `dir` (backward, a little up) and drawn in
- * toward that line, so a single smooth surface tapers into a soft point behind the head.
- * `center` is the head's center relative to the neck; `focus` sets how narrow the
- * region feeding the point is (higher = thinner, sharper point).
- */
-const HOOD_TAIL = {
-  center: [0.0, 0.21, 0.0],
-  dir: [-1, 0.28, 0],
-  length: 0.3,
-  focus: 5,
-  taper: 0.85,
-  /** The end of the point curls DOWNWARD: from `curlStart` (distance from the head
-   * center along the axis) over `curlLength`, turning through `curlAngle` radians
-   * (negative = down), tightening toward the tip. */
-  curlStart: 0.25,
-  curlLength: 0.24,
-  curlAngle: -2.5,
-};
-
-function pullTail(x: number, y: number, z: number): [number, number, number] {
-  const [cx, cy, cz] = HOOD_TAIL.center as [number, number, number];
-  const [dx0, dy0] = HOOD_TAIL.dir as [number, number, number];
-  const dl = Math.hypot(dx0, dy0);
-  const dx = dx0 / dl, dy = dy0 / dl; // tail axis, in the xy plane
-  const nx = dy, ny = -dx; // perpendicular to it, pointing up
-  const vx = x - cx, vy = y - cy, vz = z - cz;
-  const len = Math.hypot(vx, vy, vz) || 1;
-  const along = vx * dx + vy * dy; // distance along the tail axis
-  const cos = along / len;
-  if (cos <= 0) return [x, y, z];
-  const w = cos ** HOOD_TAIL.focus; // 1 on the axis, falling off quickly around it
-  const squeeze = 1 - HOOD_TAIL.taper * w;
-  const a = along + HOOD_TAIL.length * w;
-  const up = (vx * nx + vy * ny) * squeeze; // off-axis offset in the xy plane
-  const side = vz * squeeze; // off-axis offset in z (unchanged by the curl)
-
-  // Curl: beyond curlStart, bend the axis toward `n` with angle θ(s) = A·(s/L)².
-  const s = Math.max(0, a - HOOD_TAIL.curlStart);
-  let ax = Math.min(a, HOOD_TAIL.curlStart);
-  let ay = 0;
-  let theta = 0;
-  if (s > 0) {
-    const steps = 12;
-    const ds = s / steps;
-    for (let i = 0; i < steps; i++) {
-      const t = Math.min(1, ((i + 0.5) * ds) / HOOD_TAIL.curlLength);
-      const th = HOOD_TAIL.curlAngle * t * t;
-      ax += Math.cos(th) * ds;
-      ay += Math.sin(th) * ds;
-    }
-    theta = HOOD_TAIL.curlAngle * Math.min(1, s / HOOD_TAIL.curlLength) ** 2;
-  }
-  // The offset `up` rides on the curve's normal, which turns with it.
-  const u = ax - Math.sin(theta) * up;
-  const v = ay + Math.cos(theta) * up;
-  return [cx + dx * u + nx * v, cy + dy * u + ny * v, cz + side];
-}
-
 /** The face opening, as an ellipse on the hood's front (yz plane, x > 0). */
 const FACE = { y: 0.15, ry: 0.145, rz: 0.118 };
-
-/** Moves every vertex through `fn` and recomputes normals. */
-function warp(geo: BufferGeometry, fn: (x: number, y: number, z: number) => [number, number, number]): BufferGeometry {
-  const pos = geo.attributes.position!;
-  for (let i = 0; i < pos.count; i++) {
-    const [x, y, z] = fn(pos.getX(i), pos.getY(i), pos.getZ(i));
-    pos.setXYZ(i, x, y, z);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
 
 /** Removes the triangles whose centroid passes `inside` (non-indexed result). */
 function cutHole(source: BufferGeometry, inside: (x: number, y: number, z: number) => boolean): BufferGeometry {
@@ -262,14 +192,13 @@ function cutHole(source: BufferGeometry, inside: (x: number, y: number, z: numbe
 }
 
 /**
- * Rounded hood whose soft point sticks out from the back of the head, with a real opening
- * cut in its front cap, lined inside with black so the face reads as deep shadow, and a
- * rolled edge around the opening.
+ * Rounded hood dome with a real opening cut in its front cap, lined inside with black so
+ * the face reads as deep shadow, and a rolled edge around the opening. The tail is a
+ * separate mesh (see buildTail and runner/tail.ts).
  */
 function buildHood(): GeoBuilder {
   const b = new GeoBuilder({ ao: { bottom: 0.7 } });
-  // 24 segments so the back of the dome has enough vertices to draw out a clean point.
-  const shaped = warp(new LatheGeometry(HOOD.map(([r, y]) => new Vector2(r, y)), 24), pullTail);
+  const shaped = new LatheGeometry(HOOD.map(([r, y]) => new Vector2(r, y)), 20);
   // Front cap only, so from the side the hood keeps a clean outline.
   const inOpening = (x: number, y: number, z: number): boolean =>
     x > 0.13 && ((y - FACE.y) / FACE.ry) ** 2 + (z / FACE.rz) ** 2 < 1;
@@ -278,6 +207,10 @@ function buildHood(): GeoBuilder {
   const inner = shell.clone();
   inner.scale(0.95, 0.97, 0.95);
   b.add(insideOut(inner), L.faceVoid, { sz: 0.95 }, { bottom: 1, under: 1, over: 1 });
+  // Shadow plug filling the head behind the eyes: the face reads as pure shadow, and the
+  // tail's filler (which passes through the inside of the hood) never shows through the
+  // face opening. Its front sits just behind the eyes (x 0.14).
+  b.add(new IcosahedronGeometry(1, 2), L.faceVoid, { x: 0, y: 0.165, sx: 0.12, sy: 0.195, sz: 0.18 }, { bottom: 1, under: 1, over: 1 });
   // Rolled edge framing the opening, with a soft brim at the top.
   b.add(new TorusGeometry(0.128, 0.027, 6, 18), mixHex(L.coat, L.lining, 0.25), {
     x: 0.175,
@@ -287,6 +220,20 @@ function buildHood(): GeoBuilder {
     sx: FACE.rz / 0.128,
   }, { bottom: 0.75 });
   b.add(new IcosahedronGeometry(0.055, 1), L.coat, { x: 0.155, y: FACE.y + FACE.ry + 0.005, sx: 0.8, sy: 0.38, sz: 1.6 }, { bottom: 0.8 });
+  return b;
+}
+
+/**
+ * The hood's tail: a tapered tube along the curve in config (RUNNER_LOOK.tail), with a
+ * soft cap where it leaves the crown so the open end of the tube never shows.
+ */
+function buildTail(): GeoBuilder {
+  const b = new GeoBuilder({ ao: { bottom: 0.75, under: 0.7 } });
+  b.add(tailGeometry(), L.coat);
+  b.add(tailFillerGeometry(), L.coat);
+  const crown = tailControlPoints()[0]!;
+  const r = tailRadiusAt(0);
+  b.add(new IcosahedronGeometry(r, 1), L.coat, { x: crown.x, y: crown.y, sx: 1.05, sy: 0.9 });
   return b;
 }
 
@@ -336,7 +283,8 @@ export function createRunnerModel(material: Material, opts: RunnerOptions = {}):
   torso.add(coat);
 
   const eyeMat = silhouette ? material : new MeshBasicMaterial({ color: L.eyes });
-  const head = group(torso, 0, NECK_Y - HIP_Y, 0, part(buildHood()), part(buildEyes(), eyeMat));
+  // The tail is its own mesh inside the head group, so it moves and mirrors with the head.
+  const head = group(torso, 0, NECK_Y - HIP_Y, 0, part(buildHood()), part(buildTail()), part(buildEyes(), eyeMat));
 
   const armFront = group(torso, 0.01, SHOULDER_Y - HIP_Y, SHOULDER_Z, part(buildArm()));
   const armBack = group(torso, 0.01, SHOULDER_Y - HIP_Y, -SHOULDER_Z, part(buildArm()));

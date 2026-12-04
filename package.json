@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "shot": "node scripts/shot.mjs"
+    "shot": "node scripts/shot.mjs",
+    "test": "node --import ./scripts/test-register.mjs --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
     "three": "^0.187.0"

@@ -39,7 +39,11 @@ export class ViewerScene implements GameScene {
   private time = 0;
   private prevTime = 0;
 
-  constructor() {
+  /**
+   * @param layout 'grid' (default): the three angles at two sizes. 'sides': pure side-on,
+   *   facing right and facing left (mirrored), large, shaded above and silhouettes below.
+   */
+  constructor(layout: 'grid' | 'sides' = 'grid') {
     this.scene.background = new Color(PALETTE.fog);
     this.scene.add(new HemisphereLight(PALETTE.fog, PALETTE.mid, 2.6));
     const key = new DirectionalLight(PALETTE.fog, 2.6);
@@ -49,14 +53,30 @@ export class ViewerScene implements GameScene {
     const shaded = createRunnerMaterial().material;
     const black = new MeshBasicMaterial({ color: 0x000000, fog: false });
 
-    const place = (silhouette: boolean, ry: number, x: number, y: number, s: number): void => {
+    const place = (silhouette: boolean, ry: number, x: number, y: number, s: number, facing: 1 | -1 = 1): void => {
       const r = createRunnerModel(silhouette ? black : shaded, { silhouette, light: false });
-      r.body.scale.x = 1;
+      r.body.scale.x = facing; // mirror exactly as setFacing does, but with no turn to camera
       r.body.rotation.y = ry;
       r.root.position.set(x, y, 0);
       r.root.scale.setScalar(s);
       this.scene.add(r.root);
     };
+
+    this.camera.position.set(0, CAM.y, CAM.z);
+    this.camera.lookAt(0, CAM.y, 0);
+    this.camera.updateMatrixWorld();
+
+    if (layout === 'sides') {
+      place(false, 0, -1.6, 1.3, 1.25, 1);
+      place(false, 0, 1.6, 1.3, 1.25, -1);
+      place(true, 0, -1.6, -0.75, 1.25, 1);
+      place(true, 0, 1.6, -0.75, 1.25, -1);
+      this.label('facing right (side-on)', new Vector3(-1.6, 3.2, 0));
+      this.label('facing left (side-on)', new Vector3(1.6, 3.2, 0));
+      Object.assign(this.labels.style, { position: 'fixed', inset: '0', pointerEvents: 'none', display: 'none' });
+      document.body.appendChild(this.labels);
+      return;
+    }
 
     VIEWS.forEach((v, i) => {
       const x = (i - 1) * 2.3;
@@ -74,9 +94,6 @@ export class ViewerScene implements GameScene {
 
     Object.assign(this.labels.style, { position: 'fixed', inset: '0', pointerEvents: 'none', display: 'none' });
     document.body.appendChild(this.labels);
-    this.camera.position.set(0, CAM.y, CAM.z);
-    this.camera.lookAt(0, CAM.y, 0);
-    this.camera.updateMatrixWorld();
   }
 
   setActive(active: boolean): void {

@@ -22,7 +22,7 @@ const input = new Input();
 const scenes = {
   look: new LookTestScene(input, params.get('scene') === 'gallery' ? 0 : startX, camDist),
   gallery: new GalleryScene(input, params.get('scene') === 'gallery' ? startX : 0),
-  viewer: new ViewerScene(),
+  viewer: new ViewerScene(params.get('layout') === 'sides' ? 'sides' : 'grid'),
 };
 const initial = params.get('scene');
 let active: GameScene = initial === 'gallery' ? scenes.gallery : initial === 'viewer' ? scenes.viewer : scenes.look;
