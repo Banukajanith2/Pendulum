@@ -24,6 +24,7 @@ without a file keeps its synthesized version, so you can add them one at a time.
 | `valve`              | rusty-valve-door                                      |
 | `press-thud`         | metal-gear-groan                                      |
 | `lever`              | metal-creaking3                                       |
+| `opening-lamp-flicker` | the title's lamp igniting: plays from its first audible sound, and the lamp's flicker follows its bursts |
 
 Levels: every file is measured when it loads and brought to the same loudness
 (src/audio/level.ts), so files can come in at any volume. The mix between kinds of

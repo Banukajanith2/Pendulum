@@ -30,3 +30,37 @@ export function levelGain(channels: readonly Float32Array[]): number {
   return Math.min(TARGET_RMS / rms, 0.95 / peak, 10);
 }
 
+
+/** A sound's loudness over time, from its first audible sample (for syncing visuals). */
+export interface Envelope {
+  /** Seconds of leading silence skipped (start playback here). */
+  onset: number;
+  /** Seconds per value. */
+  step: number;
+  /** Loudness per step, 0..1 (1 = the loudest step). */
+  values: Float32Array;
+}
+
+export function envelopeOf(channels: readonly Float32Array[], sampleRate: number, step = 0.02): Envelope {
+  const n = channels[0]?.length ?? 0;
+  const mono = new Float32Array(n);
+  for (const ch of channels) for (let i = 0; i < n; i++) mono[i]! += ch[i]! / channels.length;
+  let peak = 0;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(mono[i]!));
+  let start = 0;
+  while (start < n && Math.abs(mono[start]!) < peak * 0.05) start++;
+  const win = Math.max(1, Math.round(sampleRate * step));
+  const count = Math.max(1, Math.ceil((n - start) / win));
+  const values = new Float32Array(count);
+  let top = 0;
+  for (let k = 0; k < count; k++) {
+    let s = 0;
+    const a = start + k * win;
+    const b = Math.min(n, a + win);
+    for (let i = a; i < b; i++) s += mono[i]! * mono[i]!;
+    values[k] = Math.sqrt(s / Math.max(1, b - a));
+    top = Math.max(top, values[k]!);
+  }
+  if (top > 0) for (let k = 0; k < count; k++) values[k]! /= top;
+  return { onset: start / sampleRate, step, values };
+}

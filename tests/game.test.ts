@@ -176,3 +176,19 @@ test('sound files are levelled to the same loudness, quiet or loud, with silence
   assert.ok(0.6 * levelGain([loud]) <= 0.95 + 1e-9, 'never pushed past the peak limit');
   assert.equal(levelGain([new Float32Array(100)]), 1, 'silent file left alone');
 });
+
+test('a cue sound: leading silence is skipped and the lamp flashes on its bursts, then settles', async () => {
+  const { envelopeOf } = await import('../src/audio/level');
+  const { lampLevelFromSound } = await import('../src/props/lampCurves');
+  const sr = 1000;
+  const a = new Float32Array(1000);
+  // 40 ms of silence, a burst at 40–80 ms, quiet, a burst at 300–340 ms.
+  for (let i = 40; i < 80; i++) a[i] = Math.sin(i);
+  for (let i = 300; i < 340; i++) a[i] = 0.8 * Math.sin(i);
+  const env = envelopeOf([a], sr, 0.02);
+  assert.ok(Math.abs(env.onset - 0.04) < 0.003, `onset ${env.onset}`);
+  assert.ok(lampLevelFromSound(0.01, 0, env.values, env.step) > 0.8, 'first burst flashes at once');
+  assert.ok(lampLevelFromSound(0.15, 0, env.values, env.step) < 0.2, 'dark between bursts');
+  assert.ok(lampLevelFromSound(0.27, 0, env.values, env.step) > 0.6, 'second burst');
+  assert.ok(lampLevelFromSound(2, 0, env.values, env.step) > 0.9, 'steady glow after the sound');
+});

@@ -1,7 +1,8 @@
 import { AudioEngine } from '../audio/audio';
 import type { Input } from '../core/input';
 import { INTAKE_HALL } from '../data/intakeHall';
-import { lampLevel } from '../props/lampTrail';
+import type { Envelope } from '../audio/level';
+import { lampLevel, lampLevelFromSound } from '../props/lampCurves';
 import type { PostFX } from '../render/postfx';
 import type { ControlAction, ControlInput } from '../runner/controller';
 import { createIntakeHall } from '../scene/intakeHall';
@@ -56,6 +57,8 @@ export class Game {
   private playFade = 0;
   private lastCheckpoint: object | null = null;
   private endAt = -1;
+  /** The title lamp's sound, when it is a file: its envelope drives the flicker. */
+  private introCue: { envelope: Envelope; latency: number } | null = null;
 
   constructor(
     private readonly input: Input,
@@ -104,7 +107,11 @@ export class Game {
     }
     if (this.state === 'intro') {
       const t = this.stateTime;
-      if (t >= INTRO.lamp && t - dt < INTRO.lamp) this.audio.play({ type: 'lamp', x: this.menuScene.camera.position.x });
+      if (t >= INTRO.lamp && t - dt < INTRO.lamp) {
+        // Your recording if there is one (the lamp then flickers with it), else synthesis.
+        this.introCue = this.audio.playCue('opening-lamp-flicker');
+        if (!this.introCue) this.audio.play({ type: 'lamp', x: this.menuScene.camera.position.x });
+      }
       if (t >= INTRO.title && !this.menus.isOpen) this.showMainMenu();
       if (t >= INTRO.menu) this.state = 'menu';
     }
@@ -124,7 +131,9 @@ export class Game {
     } else if (this.state === 'prompt' || this.state === 'intro') {
       // Black, the water comes up, one lamp ignites in the dark, then the hall fades up.
       const s = this.state === 'prompt' ? 0 : this.stateTime;
-      const lamp = s >= INTRO.lamp ? lampLevel(s - INTRO.lamp, s) : 0;
+      const cue = this.introCue;
+      const age = s - INTRO.lamp - (cue?.latency ?? 0);
+      const lamp = s < INTRO.lamp ? 0 : cue ? lampLevelFromSound(age, s, cue.envelope.values, cue.envelope.step) : lampLevel(age, s);
       this.menuScene.lampLevel = lamp;
       this.audio.setBedLevel(Math.min(1, s / 1.5));
       fade = s < INTRO.open ? 1 : Math.max(0, 1 - (s - INTRO.open) / 1.8);
@@ -387,6 +396,7 @@ export class Game {
     autosave: (): void => this.autosave(false),
     clearSaves: (): void => this.saves.clear(),
     replayIntro: (): void => {
+      this.introCue = null;
       this.disposePlay();
       this.menus.hide();
       this.state = 'intro';

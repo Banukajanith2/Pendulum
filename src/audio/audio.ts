@@ -1,5 +1,5 @@
 import type { Ambience, SoundEvent, Surface } from './events';
-import { levelGain } from './level';
+import { envelopeOf, levelGain, type Envelope } from './level';
 
 /**
  * Your own sound files: anything in src/assets/sfx/ named after a sound (see the README
@@ -348,6 +348,32 @@ export class AudioEngine {
         return this.sample('respawn', 0.6, 0, 0.5);
     }
   }
+
+  /**
+   * Plays a timed cue (the title's lamp): from its first audible sample, now. Returns its
+   * envelope and the output latency (so a visual can follow it in step), or null when
+   * there is no such file.
+   */
+  playCue(name: string, gain = 0.9): { envelope: Envelope; latency: number } | null {
+    const buf = this.samples.get(name)?.[0];
+    const ctx = this.ctx;
+    if (!buf || !ctx) return null;
+    let env = this.envelopes.get(buf);
+    if (!env) {
+      env = envelopeOf(Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c)), buf.sampleRate);
+      this.envelopes.set(buf, env);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = gain * (this.level.get(buf) ?? 1);
+    src.connect(g);
+    this.out(g, 0, 0.3);
+    src.start(0, env.onset);
+    return { envelope: env, latency: (ctx.baseLatency || 0) + ((ctx as AudioContext & { outputLatency?: number }).outputLatency || 0) };
+  }
+
+  private readonly envelopes = new WeakMap<AudioBuffer, Envelope>();
 
   /** Quiet menu ticks. */
   ui(kind: 'move' | 'select' | 'back'): void {
