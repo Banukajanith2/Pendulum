@@ -181,3 +181,15 @@ test('from the ledge, the ladder leads to the upper gantry and on to the lamp le
   assert.notEqual(w.controller.mode, 'dead', w.controller.deathCause);
   assert.ok(w.controller.x > 112 && Math.abs(w.controller.y - 3.6) < 1e-6, `on the lamp ledge (${w.controller.x}, ${w.controller.y})`);
 });
+
+test('the broken gantry needs a run: a walking jump falls short, a running one clears it', () => {
+  for (const running of [false, true]) {
+    const { w, input } = setup(44, 2.4);
+    input.hold('right', ...(running ? (['run'] as const) : []));
+    run(w, input, 3, () => w.controller.x > 48.75); // the last step before the edge (49)
+    input.press('jump');
+    run(w, input, 1.6, () => w.controller.mode === 'dead');
+    const made = w.controller.mode !== 'dead' && w.controller.x > 50.8 && Math.abs(w.controller.y - 2.4) < 1e-6;
+    assert.equal(made, running, running ? 'a running jump clears the gap' : 'a walking jump must not');
+  }
+});

@@ -91,7 +91,9 @@ export const INTAKE_HALL: LevelData = {
     { id: 'jump', x: 4.7, y: 0, range: 1.3, keys: ['Space'], label: 'Jump', action: 'jump' },
     { id: 'use', x: 27.8, y: 0, range: 1.7, keys: ['E'], label: 'Use', action: 'interact' },
     { id: 'climb', x: 42.4, y: 0, range: 1.0, keys: ['W'], label: 'Climb', action: 'up' },
-    { id: 'run', x: 106.5, y: 3.6, range: 3.0, keys: ['Shift'], label: 'Run', action: 'run' },
+    // The broken gantry: 1.8 wide, too far for a walking jump. Shows on the way to it.
+    { id: 'run-gap', x: 47.2, y: 2.4, range: 2.4, keys: ['Shift'], label: 'Hold to run', action: 'run' },
+    { id: 'run', x: 106.5, y: 3.6, range: 3.0, keys: ['Shift'], label: 'Hold to run', action: 'run' },
   ],
   water: {
     keys: [
