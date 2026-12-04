@@ -153,59 +153,46 @@ function buildLampBody(): GeoBuilder {
 
 // ------------------------------------------------------------------ head (v3)
 
-/** Peaked hood profile, relative to the neck pivot: from the neck up to the soft point. */
+/** Rounded hood profile, relative to the neck pivot: from the neck up over the dome. */
 const HOOD: [number, number][] = [
   [0.12, -0.03],
+  [0.165, 0.0],
   [0.19, 0.04],
+  [0.207, 0.09],
   [0.215, 0.14],
-  [0.21, 0.22],
-  [0.18, 0.31],
-  [0.13, 0.39],
-  [0.085, 0.46],
-  [0.055, 0.53],
-  [0.032, 0.6],
-  [0.012, 0.65],
-  [0.0, 0.67],
+  [0.213, 0.19],
+  [0.205, 0.24],
+  [0.188, 0.29],
+  [0.16, 0.335],
+  [0.12, 0.37],
+  [0.07, 0.395],
+  [0.0, 0.405],
 ];
 
 /**
- * The hood's point curls back and falls behind the head. Above `start` the hood is bent
- * along a curve whose curvature grows toward the tip (so the thick part near the head
- * barely bends and never folds into itself), turning through `angle` radians in total.
+ * The hood's point grows out of the BACK of the head (not the top): vertices on the
+ * back of the dome are pulled out along `dir` (backward, a little up) and drawn in
+ * toward that line, so a single smooth surface tapers into a soft point behind the head.
+ * `center` is the head's center relative to the neck; `focus` sets how narrow the
+ * region feeding the point is (higher = thinner, sharper point).
  */
-const HOOD_CURL = { start: 0.22, length: 0.45, angle: 3.2 };
+const HOOD_TAIL = { center: [0.0, 0.21, 0.0], dir: [-1, 0.28, 0], length: 0.24, focus: 5, taper: 0.85 };
 
-/** Builds the bend as a lookup: for height h above `start`, the centerline point and angle. */
-function curlTable(samples = 160): { x: number; y: number; a: number }[] {
-  const { length, angle } = HOOD_CURL;
-  const kMax = (2 * angle) / length; // curvature grows linearly: θ(h) = kMax·h² / (2L)
-  const out = [{ x: 0, y: 0, a: 0 }];
-  let x = 0;
-  let y = 0;
-  const dh = length / samples;
-  for (let i = 1; i <= samples; i++) {
-    const h = (i - 0.5) * dh;
-    const a = (kMax * h * h) / (2 * length);
-    x -= Math.sin(a) * dh; // bends toward −x (the back)
-    y += Math.cos(a) * dh;
-    out.push({ x, y, a: (kMax * (i * dh) ** 2) / (2 * length) });
-  }
-  return out;
-}
-
-function curlHood(x: number, y: number, z: number, table: { x: number; y: number; a: number }[]): [number, number, number] {
-  const h = y - HOOD_CURL.start;
-  if (h <= 0) return [x, y, z];
-  const t = Math.min(1, h / HOOD_CURL.length) * (table.length - 1);
-  const i = Math.min(table.length - 2, Math.floor(t));
-  const f = t - i;
-  const p = table[i]!;
-  const q = table[i + 1]!;
-  const cx = p.x + (q.x - p.x) * f;
-  const cy = p.y + (q.y - p.y) * f;
-  const a = p.a + (q.a - p.a) * f;
-  // The vertex's sideways offset (x) is carried along the curve's normal (cos a, sin a).
-  return [cx + x * Math.cos(a), HOOD_CURL.start + cy + x * Math.sin(a), z];
+function pullTail(x: number, y: number, z: number): [number, number, number] {
+  const [cx, cy, cz] = HOOD_TAIL.center as [number, number, number];
+  const [dx0, dy0, dz0] = HOOD_TAIL.dir as [number, number, number];
+  const dl = Math.hypot(dx0, dy0, dz0);
+  const dx = dx0 / dl, dy = dy0 / dl, dz = dz0 / dl;
+  const vx = x - cx, vy = y - cy, vz = z - cz;
+  const len = Math.hypot(vx, vy, vz) || 1;
+  const along = vx * dx + vy * dy + vz * dz; // distance along the tail axis
+  const cos = along / len;
+  if (cos <= 0) return [x, y, z];
+  const w = cos ** HOOD_TAIL.focus; // 1 on the axis, falling off quickly around it
+  const px = vx - dx * along, py = vy - dy * along, pz = vz - dz * along; // off-axis part
+  const squeeze = 1 - HOOD_TAIL.taper * w;
+  const a = along + HOOD_TAIL.length * w;
+  return [cx + dx * a + px * squeeze, cy + dy * a + py * squeeze, cz + dz * a + pz * squeeze];
 }
 
 /** The face opening, as an ellipse on the hood's front (yz plane, x > 0). */
@@ -241,23 +228,14 @@ function cutHole(source: BufferGeometry, inside: (x: number, y: number, z: numbe
 }
 
 /**
- * Hood whose point curls back and falls behind the head, with a real opening cut in its
- * front cap, lined inside with black so the face reads as deep shadow, and a rolled edge
- * around the opening.
+ * Rounded hood whose soft point sticks out from the back of the head, with a real opening
+ * cut in its front cap, lined inside with black so the face reads as deep shadow, and a
+ * rolled edge around the opening.
  */
 function buildHood(): GeoBuilder {
   const b = new GeoBuilder({ ao: { bottom: 0.7 } });
-  const table = curlTable();
-  // More rings toward the top so the curl bends smoothly instead of kinking.
-  const profile = HOOD.flatMap(([r, y], i) => {
-    const next = HOOD[i + 1];
-    if (!next || y < HOOD_CURL.start) return [[r, y] as [number, number]];
-    return [[r, y], [(r + next[0]) / 2, (y + next[1]) / 2]] as [number, number][];
-  });
-  const shaped = warp(
-    new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), 16),
-    (x, y, z) => curlHood(x, y, z, table),
-  );
+  // 24 segments so the back of the dome has enough vertices to draw out a clean point.
+  const shaped = warp(new LatheGeometry(HOOD.map(([r, y]) => new Vector2(r, y)), 24), pullTail);
   // Front cap only, so from the side the hood keeps a clean outline.
   const inOpening = (x: number, y: number, z: number): boolean =>
     x > 0.13 && ((y - FACE.y) / FACE.ry) ** 2 + (z / FACE.rz) ** 2 < 1;
