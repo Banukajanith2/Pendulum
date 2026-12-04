@@ -21,7 +21,7 @@ const VIEWS = [
   { name: 'three-quarter', ry: -Math.PI / 4 },
 ] as const;
 
-const CAM = { y: 0.6, z: 7, fov: 37 };
+const CAM = { y: 0.75, z: 7, fov: 42 };
 
 /**
  * Character viewer (press V). Three rows on a plain pale background:
@@ -60,17 +60,17 @@ export class ViewerScene implements GameScene {
 
     VIEWS.forEach((v, i) => {
       const x = (i - 1) * 2.3;
-      place(false, v.ry, x, 1.35, 1);
-      place(true, v.ry, x, -0.05, 1);
-      this.label(`${v.name}`, new Vector3(x, 2.72, 0));
+      place(false, v.ry, x, 1.6, 1);
+      place(true, v.ry, x, 0.0, 1);
+      this.label(`${v.name}`, new Vector3(x, 3.15, 0));
     });
     VIEWS.forEach((v, i) => {
-      place(false, v.ry, -3.1 + i * 0.95, -1.5, GAMEPLAY_SCALE);
-      place(true, v.ry, 0.6 + i * 0.95, -1.5, GAMEPLAY_SCALE);
+      place(false, v.ry, -3.1 + i * 0.95, -1.6, GAMEPLAY_SCALE);
+      place(true, v.ry, 0.6 + i * 0.95, -1.6, GAMEPLAY_SCALE);
     });
-    this.label('close, shaded', new Vector3(-3.9, 1.9, 0));
-    this.label('close, silhouette', new Vector3(-3.9, 0.55, 0));
-    this.label('gameplay size: shaded | silhouette', new Vector3(-0.6, -1.75, 0));
+    this.label('close, shaded', new Vector3(-4.2, 2.2, 0));
+    this.label('close, silhouette', new Vector3(-4.2, 0.6, 0));
+    this.label('gameplay size: shaded | silhouette', new Vector3(-0.6, -1.8, 0));
 
     Object.assign(this.labels.style, { position: 'fixed', inset: '0', pointerEvents: 'none', display: 'none' });
     document.body.appendChild(this.labels);
