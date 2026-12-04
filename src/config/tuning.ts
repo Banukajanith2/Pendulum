@@ -112,6 +112,8 @@ export const TUNING = {
     carryTolerance: 0.03,
     /** Jumping off a rising platform adds this share of its upward speed. */
     jumpInherit: 1,
+    /** A machine's start sound plays again only after it stood still this long (s). */
+    soundRest: 0.35,
     /** Crushed: the runner squashes to fit under the part (its standing height, s to squash). */
     crushVisualHeight: 1.32,
     crushSquashTime: 0.07,

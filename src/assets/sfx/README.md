@@ -22,7 +22,7 @@ without a file keeps its synthesized version, so you can add them one at a time.
 | `room-tone` (loop)   | metal-creaking-background                             |
 | `gate` ×3            | metal-door-opening, metal-creaking, metal-creaking2   |
 | `valve`              | rusty-valve-door                                      |
-| `press-thud`         | metal-gear-groan                                      |
+| `press-thud`         | your press sound (replaced metal-gear-groan): plays as a press starts to move |
 | `lever`              | metal-creaking3                                       |
 | `opening-lamp-flicker` | the title's lamp igniting: plays from its first audible sound, and the lamp's flicker follows its bursts |
 
@@ -60,7 +60,7 @@ A file that needs more than a 10× boost stays a little quiet: re-export it loud
 | `valve`         | turning a valve wheel (about 2 s)                             |
 | `lever`         | pulling a lever                                               |
 | `gate`          | the sluice gate grinding open (about 2.5 s)                   |
-| `press-thud`    | a press reaching the end of its travel                        |
+| `press-thud`    | a press starting to move (again after resting ≥ 0.35 s)       |
 | `lamp`          | a lamp igniting (title sequence, spillway lamps)              |
 | `ui-move`       | moving between menu items                                     |
 | `ui-select`     | choosing a menu item                                          |

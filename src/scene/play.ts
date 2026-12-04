@@ -111,6 +111,8 @@ export class PlayScene implements GameScene {
   private stepDistance = 0;
   private rungDistance = 0;
   private machineSpeed = 0;
+  /** Seconds each machine has stood still (its start sound needs a rest first). */
+  private readonly machineStill = new Map<string, number>();
   private wasActing = false;
   private readonly gatesOpening = new Set<string>();
   private readonly litLamps = new Set<string>();
@@ -299,14 +301,16 @@ export class PlayScene implements GameScene {
   private updateSounds(dt: number, wasAir: boolean, phases: number[]): void {
     const c = this.controller;
     const emit = this.onSound;
-    // Machines: how fast any real machine moves; a thud when one reaches an end stop.
+    // Machines: how fast any real machine moves; its sound the moment it starts moving
+    // after standing still (walking on keeps it moving: no repeats until it rests).
     let speed = 0;
     this.machines.states.forEach((m, i) => {
       if (m.def.inert) return;
-      const before = phases[i]!;
-      speed = Math.max(speed, Math.abs(m.phase - before) / dt);
-      const atEnd = (p: number): boolean => p <= 1e-6 || p >= 1 - 1e-6;
-      if (!atEnd(before) && atEnd(m.phase)) emit?.({ type: 'thud', x: (m.def.x0 + m.def.x1) / 2 });
+      const moving = Math.abs(m.phase - phases[i]!) > 1e-6;
+      speed = Math.max(speed, Math.abs(m.phase - phases[i]!) / dt);
+      const still = this.machineStill.get(m.def.id) ?? 99;
+      if (moving && still >= TUNING.machines.soundRest) emit?.({ type: 'thud', x: (m.def.x0 + m.def.x1) / 2 });
+      this.machineStill.set(m.def.id, moving ? 0 : still + dt);
     });
     this.machineSpeed += (speed - this.machineSpeed) * Math.min(1, dt * 10);
     // Gates starting to open, lamps lighting.
