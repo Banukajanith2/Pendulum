@@ -2,7 +2,7 @@ import { Mesh, Vector3, type ShaderMaterial } from 'three';
 import { PALETTE } from '../config/palette';
 import { PUMP_GALLERIES, PUMP_STORY } from '../data/pumpGalleries';
 import { GeoBuilder, gear, girder, mixHex, pipeRun, truss } from '../kit';
-import { spillwayStation, stoppedClock, tallies } from '../props/storyProps';
+import { stoppedClock, tallies } from '../props/storyProps';
 import { liftShaft, rivetedWall, spillwaySluice } from '../props/zoneProps';
 import { createLightShaft } from '../render/glow';
 import type { ControlInput } from '../runner/controller';
@@ -77,8 +77,7 @@ function pumpDecor({ scene, material, seed }: DecorContext): (t: number, view: D
   near.addColored(pipeRun({ seed: seed(), points: [V(62, 6.6, -2.4), V(79, 6.6, -2.4), V(79, 12.5, -2.4), V(86, 12.5, -2.4)], radius: 0.3, tone: PALETTE.mid, flangeEvery: 2.6, endFlanges: false }));
   near.addColored(pipeRun({ seed: seed(), points: [V(69.5, -3, -1.6), V(69.5, 1.6, -1.6), V(66, 1.6, -1.6)], radius: 0.2, tone: PALETTE.dark, flangeEvery: 1.8, endFlanges: true }));
   near.box(16, 1.2, 4.4, PALETTE.dark, { x: 72, y: 11.2, z: -0.6 }, { under: 0.6 });
-  // The spillway: its lever on the gantry, and the sluice in the wall behind it.
-  spillwayStation(near, 87.3, 8.4, -1.2);
+  // The spillway: the sluice in the wall behind its lever (the lever is level data).
   const sluice = spillwaySluice(scene, material, near, { x: 88.4, y: 9.6, z: -2.75, width: 3.4, height: 2.2, fall: 16 });
   // The lift out, its door the level's cage gate.
   liftShaft(near, 92.5, 95.4, 8.4, 24);

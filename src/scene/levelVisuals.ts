@@ -16,10 +16,17 @@ const HALF_PI = Math.PI / 2;
 
 export type SeedFn = () => number;
 
+/** A square bar between two points (thickness and depth equal). */
+const b2 = (b: GeoBuilder, a: Vector3, c: Vector3, t: number, hex: number): void => {
+  b.bar(a, c, t, t, hex);
+};
+
 /** Everything the runner touches, merged into one builder. */
 export function buildPlayfield(level: LevelData, seed: SeedFn): GeoBuilder {
   const b = new GeoBuilder();
-  for (const s of level.solids) buildSolid(b, s, seed);
+  // Levers stand in a gap in the front railing, so no rail crosses their silhouette.
+  const leverXs = level.interactables.filter((o) => o.type === 'lever');
+  for (const s of level.solids) buildSolid(b, s, seed, leverXs.filter((o) => Math.abs(o.y - s.top) < 0.05 && o.x > s.x0 && o.x < s.x1).map((o) => o.x));
   for (const l of level.ladders) {
     b.addColored(ladder({ seed: seed(), height: l.y1 - l.y0, tone: PALETTE.dark, standoff: 0.3 }), { x: l.x, y: l.y0, z: -0.45 });
     // The pipe the ladder is fixed to.
@@ -28,7 +35,10 @@ export function buildPlayfield(level: LevelData, seed: SeedFn): GeoBuilder {
   return b;
 }
 
-function buildSolid(b: GeoBuilder, s: Solid, seed: SeedFn): void {
+/** Half the width of the gap left in a front railing at a lever. */
+const LEVER_GAP = 0.75;
+
+function buildSolid(b: GeoBuilder, s: Solid, seed: SeedFn, leverXs: readonly number[] = []): void {
   const deck = PALETTE.mid;
   const rail = PALETTE.dark;
   const w = s.x1 - s.x0;
@@ -71,7 +81,16 @@ function buildSolid(b: GeoBuilder, s: Solid, seed: SeedFn): void {
     return;
   }
   const rails = { front: true, back: !s.oneWay };
-  b.addColored(catwalk({ seed: seed(), length: w, depth: 1.2, tone: deck, railTone: rail, rails }), { x: cx, y: s.top });
+  // Laid in runs between the lever gaps; the gap runs have no front rail.
+  const cuts = [...leverXs].sort((a, c) => a - c).flatMap((x) => [Math.max(s.x0, x - LEVER_GAP), Math.min(s.x1, x + LEVER_GAP)]);
+  const edges = [s.x0, ...cuts, s.x1];
+  for (let i = 0; i < edges.length - 1; i++) {
+    const a = edges[i]!;
+    const c = edges[i + 1]!;
+    if (c - a < 0.05) continue;
+    const gap = i % 2 === 1;
+    b.addColored(catwalk({ seed: seed(), length: c - a, depth: 1.2, tone: deck, railTone: rail, rails: gap ? { front: false, back: rails.back } : rails }), { x: (a + c) / 2, y: s.top });
+  }
   if (s.look === 'gantry') {
     // Hung from the dark above by rod pairs, so the space under it stays clear.
     const hangers = Math.max(2, Math.round(w / 3.5) + 1);
@@ -178,12 +197,35 @@ export function buildInteractables(scene: Scene, material: MeshLambertMaterial, 
     const { x, y } = o;
 
     if (o.type === 'lever') {
-      base.box(0.3, I.lever.pivotY, 0.3, PALETTE.dark, { x, y: y + I.lever.pivotY / 2, z: -0.3 });
-      base.box(0.4, 0.06, 0.4, PALETTE.mid, { x, y: y + 0.03, z: -0.3 });
+      // A shape you can read across a room, like a valve's wheel: a heavy pedestal, a pale
+      // notched quadrant (the arc the lever travels) standing up behind it, a pivot boss,
+      // and a long arm with a pale T-grip that catches the lantern. Pivot and grip keep the
+      // tuned heights, so the pull animation still meets the grip.
+      const py = y + I.lever.pivotY;
+      base.box(0.44, I.lever.pivotY, 0.42, PALETTE.dark, { x, y: y + I.lever.pivotY / 2, z: -0.3 }, { bottom: 0.5 });
+      base.box(0.56, 0.08, 0.52, PALETTE.mid, { x, y: y + 0.04, z: -0.3 });
+      base.box(0.5, 0.06, 0.46, PALETTE.mid, { x, y: py - 0.03, z: -0.3 });
+      const R = I.lever.gripHeight + 0.14;
+      const span = 1.25; // radians either side of upright
+      const segs = 9;
+      for (let k = 0; k < segs; k++) {
+        const a0 = -span + (2 * span * k) / segs;
+        const a1 = -span + (2 * span * (k + 1)) / segs;
+        const p0 = V(x - Math.sin(a0) * R, py + Math.cos(a0) * R, -0.56);
+        const p1 = V(x - Math.sin(a1) * R, py + Math.cos(a1) * R, -0.56);
+        b2(base, p0, p1, 0.07, PALETTE.pale);
+        // Notches: the ratchet teeth the pawl clicks over.
+        const am = (a0 + a1) / 2;
+        b2(base, V(x - Math.sin(am) * R, py + Math.cos(am) * R, -0.55), V(x - Math.sin(am) * (R - 0.12), py + Math.cos(am) * (R - 0.12), -0.55), 0.035, PALETTE.light);
+      }
+      // Spokes from the pivot to the arc: a fan plate.
+      for (const a of [-span, -span / 2, 0, span / 2, span]) b2(base, V(x, py, -0.56), V(x - Math.sin(a) * R, py + Math.cos(a) * R, -0.56), 0.04, PALETTE.mid);
+      base.cylinder(0.11, 0.11, 0.5, 12, PALETTE.light, { x, y: py, z: -0.32, rx: HALF_PI });
       const h = new GeoBuilder();
-      h.box(0.06, I.lever.gripHeight, 0.06, PALETTE.light, { y: I.lever.gripHeight / 2 });
-      h.box(0.07, 0.07, 0.24, PALETTE.light, { y: I.lever.gripHeight });
-      part(h, x, y + I.lever.pivotY, -0.3);
+      h.box(0.085, I.lever.gripHeight, 0.085, PALETTE.light, { y: I.lever.gripHeight / 2 });
+      h.box(0.1, 0.1, 0.36, PALETTE.pale, { y: I.lever.gripHeight });
+      h.box(0.14, 0.05, 0.14, PALETTE.dark, { y: 0.12 });
+      part(h, x, py, -0.3);
     } else if (o.type === 'valve') {
       // Supply pipe up from the deck into a wall pipe; the wheel faces the camera.
       const cy = y + I.valve.centerY;

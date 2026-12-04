@@ -2,7 +2,7 @@ import { Mesh, Vector3, type ShaderMaterial } from 'three';
 import { PALETTE } from '../config/palette';
 import { COUNTERWEIGHT_SHAFTS, SHAFT_STORY } from '../data/counterweightShafts';
 import { GeoBuilder, girder, ladder, mixHex, pipeRun, truss } from '../kit';
-import { spillwayStation, stoppedClock, tallies } from '../props/storyProps';
+import { stoppedClock, tallies } from '../props/storyProps';
 import { liftShaft, rivetedWall, spillwaySluice } from '../props/zoneProps';
 import { createLightShaft } from '../render/glow';
 import type { ControlInput } from '../runner/controller';
@@ -47,8 +47,7 @@ function shaftDecor({ scene, material, seed }: DecorContext): (t: number, view: 
   // A tallies plate on the first ledge, the valve on the crane landing.
   S.tallies.forEach((t, i) => tallies(near, t, S.tallyDensity, 9100 + i));
 
-  // ---- S4: the top. The spillway lever and its sluice; the lift out.
-  spillwayStation(near, 44.9, 25.0, -1.2);
+  // ---- S4: the top. The spillway's sluice behind its lever; the lift out.
   const sluice = spillwaySluice(scene, material, near, { x: 46.0, y: 26.2, z: -2.75, width: 3.2, height: 2.0, fall: 30 });
   liftShaft(near, 49.5, 52.0, 25.0, 40);
   near.box(2.6, 12, 0.4, PALETTE.black, { x: 50.75, y: 34, z: -1.2 });

@@ -174,5 +174,5 @@ export const SHAFT_STORY: ZoneStory = {
     { x: 15.0, y: 16.9, z: -2.9, base: 3 },
   ],
   farRunners: [{ id: 'far-3', trigger: 34, points: [[40, 15.4, -40], [58.05, 15.4, -40]], speed: 1.3 }],
-  foreground: [7.5, 28.5, 45],
+  foreground: [7.5, 28.5, 54], // clear of the spillway lever and the lift
 };
