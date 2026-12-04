@@ -33,32 +33,26 @@ export const RUNNER_LOOK = {
    * The hood's tail: a separate tapered tube on the head, following a Catmull-Rom curve.
    * Runner local space: +x is the facing direction, +y is up. All values are in units of
    * H (RUNNER_HEAD.height), measured from the crown (the top of the hood) at (0, 0).
-   * Target path: reference/hood-target.png (the red line). It rises slightly from the
-   * crown, arcs backward, then hangs down the back to about shoulder height, tip pointing
-   * at the floor.
+   * Target: my head sketch (round head, smooth top, nothing above it). The tail starts
+   * inside the dome at the back, below the crown, follows the back of the head down and
+   * ends in a short point hanging down and slightly back at about ear-to-nape height.
    */
   tail: {
     points: [
-      [0, 0], // crown
-      [-0.25, 0.1],
-      [-0.45, -0.1],
-      [-0.55, -0.45],
-      [-0.55, -0.8], // tip
+      [-0.28, -0.32], // inside the dome (hidden start, no open tube end shows)
+      [-0.46, -0.5], // leaving the back of the head
+      [-0.57, -0.66],
+      [-0.62, -0.84], // tip, pointing at the floor
     ] as [number, number][],
-    /** Radius where the tail leaves the crown; it narrows to a point at the tip. */
-    /** Radius where the tail leaves the crown. Kept slim so the tail's outline hugs the
-     *  path (a tube's outer edge sits one radius outside its centerline). */
-    radius: 0.1,
-    /** How the radius narrows: r(t) = radius·(1 − t)^taper. Below 1 stays fuller longer,
-     *  so the hanging part stays visible down to shoulder height. */
-    taper: 0.55,
+    /** Radius at the start; it narrows to a point at the tip. */
+    radius: 0.19,
+    /** How the radius narrows: r(t) = radius·(1 − t)^taper. Below 1 stays fuller longer. */
+    taper: 0.7,
     /**
-     * A hidden filler tube along the same path pulled `pull` of the way toward the head
-     * center, so the space between the dome and the tail is solid cloth (no gap under the
-     * rise or behind the hanging part) while staying inside the tail's outline. Covers the
-     * first `span` of the path; its radius narrows linearly to `endRadius` × radius.
+     * Optional hidden filler tube (span 0 = off). Needed only when the tail path leaves
+     * a gap against the dome; the current path starts inside the dome, so it is off.
      */
-    filler: { pull: 0.2, radius: 0.2, span: 1.0, endRadius: 0.35 },
+    filler: { pull: 0.2, radius: 0.2, span: 0, endRadius: 0.35 },
   },
 };
 

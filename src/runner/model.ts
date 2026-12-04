@@ -224,16 +224,17 @@ function buildHood(): GeoBuilder {
 }
 
 /**
- * The hood's tail: a tapered tube along the curve in config (RUNNER_LOOK.tail), with a
- * soft cap where it leaves the crown so the open end of the tube never shows.
+ * The hood's tail: a tapered tube along the curve in config (RUNNER_LOOK.tail). It starts
+ * inside the dome at the back and hangs down into a point behind the head.
  */
 function buildTail(): GeoBuilder {
   const b = new GeoBuilder({ ao: { bottom: 0.75, under: 0.7 } });
   b.add(tailGeometry(), L.coat);
-  b.add(tailFillerGeometry(), L.coat);
-  const crown = tailControlPoints()[0]!;
-  const r = tailRadiusAt(0);
-  b.add(new IcosahedronGeometry(r, 1), L.coat, { x: crown.x, y: crown.y, sx: 1.05, sy: 0.9 });
+  const filler = tailFillerGeometry();
+  if (filler) b.add(filler, L.coat);
+  // Soft cap over the tube's open start (it begins inside the dome, so this stays hidden).
+  const start = tailControlPoints()[0]!;
+  b.add(new IcosahedronGeometry(tailRadiusAt(0), 1), L.coat, { x: start.x, y: start.y });
   return b;
 }
 

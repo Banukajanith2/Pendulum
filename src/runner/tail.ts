@@ -39,8 +39,9 @@ export function tailGeometry(tubular = 28, radial = 7): BufferGeometry {
  * as a fuller tube. It fills the space between the dome and the tail so the hood reads as
  * one piece of cloth, and stays inside the tail's outline.
  */
-export function tailFillerGeometry(tubular = 20, radial = 8): BufferGeometry {
+export function tailFillerGeometry(tubular = 20, radial = 8): BufferGeometry | null {
   const { pull, radius, span, endRadius } = RUNNER_LOOK.tail.filler;
+  if (span <= 0) return null;
   const H = RUNNER_HEAD.height;
   const center = new Vector3(RUNNER_HEAD.crownX, RUNNER_HEAD.centerY, 0);
   const path = tailCurve();
