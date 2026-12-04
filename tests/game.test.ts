@@ -152,3 +152,27 @@ test('hints show near their spot and stay gone once the action is done', () => {
   for (let i = 0; i < 60; i++) off.update(5, 0, () => false, DT, false);
   assert.equal(off.alpha.get('jump'), 0, 'hints can be turned off');
 });
+
+// ------------------------------------------------------------------ sound levelling
+
+test('sound files are levelled to the same loudness, quiet or loud, with silence ignored', async () => {
+  const { levelGain, TARGET_RMS } = await import('../src/audio/level');
+  const tone = (amp: number, silence: number): Float32Array => {
+    const a = new Float32Array(4800 + silence);
+    for (let i = 0; i < 4800; i++) a[i] = amp * Math.sin(i * 0.2);
+    return a;
+  };
+  const rms = (a: Float32Array, g: number): number => {
+    let s = 0;
+    let n = 0;
+    for (const v of a) if (Math.abs(v) > 1e-9) (s += (v * g) ** 2), n++;
+    return Math.sqrt(s / n);
+  };
+  const quiet = tone(0.05, 0);
+  const loud = tone(0.6, 0);
+  const padded = tone(0.05, 48000); // the same quiet sound with a second of silence after it
+  for (const a of [quiet, loud]) assert.ok(Math.abs(rms(a, levelGain([a])) - TARGET_RMS) < 0.01);
+  assert.ok(Math.abs(levelGain([padded]) - levelGain([quiet])) < 1e-6, 'silence does not change the level');
+  assert.ok(0.6 * levelGain([loud]) <= 0.95 + 1e-9, 'never pushed past the peak limit');
+  assert.equal(levelGain([new Float32Array(100)]), 1, 'silent file left alone');
+});

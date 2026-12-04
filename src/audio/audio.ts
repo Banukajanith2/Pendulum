@@ -1,4 +1,5 @@
 import type { Ambience, SoundEvent, Surface } from './events';
+import { levelGain } from './level';
 
 /**
  * Your own sound files: anything in src/assets/sfx/ named after a sound (see the README
@@ -42,6 +43,11 @@ export class AudioEngine {
   private volume = 0.7;
   /** Decoded sound files by name (variations in a list). */
   private readonly samples = new Map<string, AudioBuffer[]>();
+  /** Per-file levelling gain (see levelGain). */
+  private readonly level = new WeakMap<AudioBuffer, number>();
+  /** The room bed from a file needs more gain than the synthesized drone. */
+  private roomScale = 1;
+  private lastRung = 0;
   private beds: { water: AudioNode; room: AudioNode[]; machine: OscillatorNode } | null = null;
   private bedLevel = 1;
   private listenerX = 0;
@@ -154,7 +160,10 @@ export class AudioEngine {
         for (const url of urls) {
           try {
             const res = await fetch(url);
-            buffers.push(await ctx.decodeAudioData(await res.arrayBuffer()));
+            const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+            const channels = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+            this.level.set(buf, levelGain(channels));
+            buffers.push(buf);
           } catch {
             // An unreadable file: that sound stays synthesized.
           }
@@ -163,19 +172,27 @@ export class AudioEngine {
       }),
     );
     // Looping beds from files replace the synthesized ones.
-    const swap = (name: string, target: GainNode, synth: AudioNode | AudioNode[]): void => {
+    const swap = (name: string, target: GainNode, synth: AudioNode | AudioNode[]): boolean => {
       const buf = this.samples.get(name)?.[0];
-      if (!buf) return;
+      if (!buf) return false;
       for (const n of Array.isArray(synth) ? synth : [synth]) n.disconnect();
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
-      src.connect(target);
-      src.start();
+      // Skip the MP3 encoder's padding at both ends, so the seam doesn't click.
+      if (buf.duration > 1) {
+        src.loopStart = 0.06;
+        src.loopEnd = buf.duration - 0.06;
+      }
+      const g = ctx.createGain();
+      g.gain.value = this.level.get(buf) ?? 1;
+      src.connect(g).connect(target);
+      src.start(0, src.loopStart);
+      return true;
     };
     if (this.beds) {
       swap('water-bed', this.waterBed, this.beds.water);
-      swap('room-tone', this.roomBed, this.beds.room);
+      if (swap('room-tone', this.roomBed, this.beds.room)) this.roomScale = 4;
       if (this.samples.has('machine-hum')) {
         this.machineOsc.disconnect();
         const src = ctx.createBufferSource();
@@ -192,15 +209,16 @@ export class AudioEngine {
   private machineLoop: AudioBufferSourceNode | null = null;
 
   /** Plays a sound file if one exists for `name`. Returns false to fall back to synthesis. */
-  private sample(name: string, gain: number, pan: number, send: number): boolean {
+  private sample(name: string, gain: number, pan: number, send: number, rate = 1): boolean {
     const list = this.samples.get(name);
     if (!list?.length) return false;
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();
-    src.buffer = list[Math.floor(Math.random() * list.length)]!;
-    src.playbackRate.value = 0.95 + Math.random() * 0.1; // a little life in repeats
+    const buf = list[Math.floor(Math.random() * list.length)]!;
+    src.buffer = buf;
+    src.playbackRate.value = rate * (0.95 + Math.random() * 0.1); // a little life in repeats
     const g = ctx.createGain();
-    g.gain.value = gain;
+    g.gain.value = gain * (this.level.get(buf) ?? 1);
     src.connect(g);
     this.out(g, pan, send);
     src.start();
@@ -225,7 +243,7 @@ export class AudioEngine {
     this.listenerX = a.x;
     const tc = 0.25;
     this.waterBed.gain.setTargetAtTime((0.07 + Math.min(0.08, a.depth * 0.12)) * this.bedLevel, t, tc);
-    this.roomBed.gain.setTargetAtTime((0.018 + 0.03 * a.enclosed) * this.bedLevel, t, tc);
+    this.roomBed.gain.setTargetAtTime((0.018 + 0.03 * a.enclosed) * this.roomScale * this.bedLevel, t, tc);
     this.echoSend.gain.setTargetAtTime(0.08 + 0.32 * a.enclosed, t, tc);
     this.echoFeedback.gain.setTargetAtTime(0.18 + 0.27 * a.enclosed, t, tc);
     this.reverbSend.gain.setTargetAtTime(0.28 + 0.2 * a.enclosed, t, tc);
@@ -289,25 +307,39 @@ export class AudioEngine {
 
   /** Your files first: the name each event looks for (see src/assets/sfx/README.md). */
   private playFile(e: SoundEvent, near: number, pan: number): boolean {
+    // Every file is levelled to the same loudness on load; these gains are the mix.
     switch (e.type) {
-      case 'step':
-        return this.sample(`step-${e.surface}`, (e.run ? 1 : 0.8) * near, pan, 0.3);
-      case 'land':
-        return this.sample(`land-${e.surface}`, (0.7 + 0.3 * e.impact) * near, pan, 0.35) || this.sample(`step-${e.surface}`, near, pan, 0.35);
-      case 'rung':
-        return this.sample('rung', 0.8 * near, pan, 0.4);
+      case 'step': {
+        const k = (e.run ? 0.62 : 0.5) * near;
+        // Wading reuses the water steps, slower and heavier, when there is no wade file.
+        if (e.surface === 'wade') return this.sample('step-wade', k, pan, 0.3) || this.sample('step-water', k * 1.25, pan, 0.3, 0.82);
+        return this.sample(`step-${e.surface}`, k, pan, 0.3);
+      }
+      case 'land': {
+        const k = (0.65 + 0.35 * e.impact) * near;
+        const step = e.surface === 'wade' ? 'step-water' : `step-${e.surface}`;
+        return this.sample(`land-${e.surface}`, k, pan, 0.35) || this.sample(step, k, pan, 0.35, 0.88);
+      }
+      case 'rung': {
+        // Each recording is a whole hand-and-foot step: space them out on fast climbs.
+        const now = this.ctx!.currentTime;
+        if (this.samples.has('rung') && now - this.lastRung < 0.3) return true;
+        this.lastRung = now;
+        return this.sample('rung', 0.5 * near, pan, 0.35);
+      }
       case 'splash':
         return this.sample('splash', near, pan, 0.5);
       case 'drip':
-        return this.sample('drip', 0.8 * near, pan, 1);
+        // The recordings carry their own reverb: little extra echo.
+        return this.sample('drip', 0.45 * near, pan, 0.15);
       case 'valve':
-        return this.sample('valve', near, pan, 0.4);
+        return this.sample('valve', 0.7 * near, pan, 0.4);
       case 'lever':
-        return this.sample('lever', near, pan, 0.4);
+        return this.sample('lever', 0.6 * near, pan, 0.4);
       case 'gate':
-        return this.sample('gate', near, pan, 0.5);
+        return this.sample('gate', 0.8 * near, pan, 0.5);
       case 'thud':
-        return this.sample('press-thud', near, pan, 0.6);
+        return this.sample('press-thud', 0.8 * near, pan, 0.6);
       case 'lamp':
         return this.sample('lamp', 0.8, pan, 0.5);
       case 'death':

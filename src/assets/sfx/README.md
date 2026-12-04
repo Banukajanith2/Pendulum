@@ -10,6 +10,26 @@ without a file keeps its synthesized version, so you can add them one at a time.
 - Names are lower case with hyphens. Keep one-shots short and trimmed (no silence at the
   start), mono is fine. The game adds the echo and reverb itself: export them dry.
 
+## What's in here now (your files, renamed)
+
+| Game name            | From                                                  |
+|----------------------|-------------------------------------------------------|
+| `step-water` ×18     | walking-water 1–18 (also used, slowed, for wading)    |
+| `step-metal` ×14     | walking-on-metal 1–14                                 |
+| `step-stone` ×14     | walking-on-floor 1–14                                 |
+| `rung` ×10           | climbing-ladder 1–10                                  |
+| `drip` ×9            | water-droplets-reverb 1–9                             |
+| `room-tone` (loop)   | metal-creaking-background                             |
+| `gate` ×3            | metal-door-opening, metal-creaking, metal-creaking2   |
+| `valve`              | rusty-valve-door                                      |
+| `press-thud`         | metal-gear-groan                                      |
+| `lever`              | metal-creaking3                                       |
+
+Levels: every file is measured when it loads and brought to the same loudness
+(src/audio/level.ts), so files can come in at any volume. The mix between kinds of
+sound (footsteps under machines, soft drips) is set in `playFile` in src/audio/audio.ts.
+A file that needs more than a 10× boost stays a little quiet: re-export it louder.
+
 ## Loops (play continuously)
 
 | File            | What it is                                                    |
