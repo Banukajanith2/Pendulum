@@ -1,7 +1,7 @@
 // Usage: npm run play:game -- [outDir] [prefix]   e.g. npm run play:game -- screenshots/step-7 r1-
 // The whole game shell with real key presses: title sequence (prompt, lamp in the dark,
 // fade up), main menu, settings, controls, new game with control hints, an autosave,
-// pause, load game, the chapter end and quit. Waits on game state in the page.
+// pause, load game, the chapter end, back to the menu. Waits on game state in the page.
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 const out = process.argv[2] ?? 'screenshots/step-7';
@@ -89,8 +89,6 @@ await until("g.state === 'ending'", 'ending'); await resume(); await k.up('KeyW'
 await shot('ending');
 await choose('Main Menu');
 const items = await page.evaluate(() => [...document.querySelectorAll('#ui .screen.shown .item .label')].map((e) => e.textContent));
-await choose('Quit');
-await shot('quit');
 console.log('menu items:', items.join(' | '));
 console.log('errors:', errors);
 await browser.close(); await server.close();

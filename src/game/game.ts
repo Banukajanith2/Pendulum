@@ -8,13 +8,13 @@ import { createIntakeHall } from '../scene/intakeHall';
 import type { PlayScene } from '../scene/play';
 import { Menus, type MenuItem } from '../ui/menus';
 import { AutoSaves, type KeyValueStore, type SaveSlot } from './saves';
-import { loadSettings, saveSettings, type Settings } from './settings';
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from './settings';
 
 /** The game's name and tagline (the only text before the menus). */
 export const TITLE = 'Pendulum';
 export const TAGLINE = 'Someone has to keep it swinging.';
 
-type State = 'prompt' | 'intro' | 'menu' | 'playing' | 'paused' | 'ending' | 'quit';
+type State = 'prompt' | 'intro' | 'menu' | 'playing' | 'paused' | 'ending';
 
 /** No input: the menu's runner just stands there holding the lamp. */
 const STILL: ControlInput = { held: (_a: ControlAction) => false, pressed: (_a: ControlAction) => false };
@@ -38,7 +38,7 @@ const clock = (s: number): string => {
 /**
  * The whole game around the levels: the title sequence, the main menu over a live view of
  * the Intake Hall, new game / continue / load (five autosaves), settings, pause, the
- * chapter end, quit. Death needs no screen: one second of dark, then the last checkpoint.
+ * chapter end. (No Quit: a browser page can't close its tab.) Death needs no screen: one second of dark, then the last checkpoint.
  */
 export class Game {
   readonly audio = new AudioEngine();
@@ -97,7 +97,7 @@ export class Game {
       }
       if (this.endAt >= 0 && this.stateTime - this.endAt > 1.6) this.showEnding();
       this.playFade = Math.max(0, this.playFade - dt / 0.8);
-    } else if (this.state !== 'paused' && this.state !== 'ending' && this.state !== 'quit') {
+    } else if (this.state !== 'paused' && this.state !== 'ending') {
       this.menuScene.update(dt);
     }
     if (this.state === 'intro') {
@@ -172,7 +172,6 @@ export class Game {
       { label: 'Load Game', disabled: !latest, onSelect: () => this.showLoad() },
       { label: 'Settings', onSelect: () => this.showSettings(() => this.showMainMenu()) },
       { label: 'Controls', onSelect: () => this.showControls(() => this.showMainMenu()) },
-      { label: 'Quit', onSelect: () => this.quit() },
     );
     this.menus.show({ layout: 'side', title: TITLE, tagline: TAGLINE, items });
   }
@@ -195,7 +194,6 @@ export class Game {
   }
 
   private showSettings(back: () => void): void {
-    const s = this.settings;
     const set = (patch: Partial<Settings>): void => {
       this.settings = { ...this.settings, ...patch };
       saveSettings(storage(), this.settings);
@@ -207,9 +205,15 @@ export class Game {
       { label: 'Control hints', toggle: { value: () => this.settings.hints, change: (v) => set({ hints: v }) } },
       { label: 'Camera sway', toggle: { value: () => this.settings.sway, change: (v) => set({ sway: v }) } },
       { label: 'Fullscreen', toggle: { value: () => !!document.fullscreenElement, change: (v) => void (v ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.()) } },
+      {
+        label: 'Reset settings',
+        onSelect: () => {
+          set({ ...DEFAULT_SETTINGS });
+          this.showSettings(back); // redraw with the defaults
+        },
+      },
       { label: 'Back', onSelect: back },
     ];
-    void s;
     this.menus.show({ layout: 'side', heading: 'Settings', items, onBack: back, scrim: this.play ? 'full' : 'side' });
   }
 
@@ -249,7 +253,6 @@ export class Game {
         { label: 'Settings', onSelect: () => this.showSettings(() => this.showPause()) },
         { label: 'Controls', onSelect: () => this.showControls(() => this.showPause()) },
         { label: 'Main Menu', onSelect: () => this.toMenu() },
-        { label: 'Quit', onSelect: () => this.quit() },
       ],
       onBack: () => this.resume(),
     });
@@ -268,16 +271,6 @@ export class Game {
     stats.textContent = `${clock(w.time)} in the hall  ·  ${w.deaths} ${w.deaths === 1 ? 'fall' : 'falls'}`;
     body.append(lead, stats);
     this.menus.show({ layout: 'center', heading: INTAKE_HALL.name ?? 'The Intake Hall', body, items: [{ label: 'Main Menu', onSelect: () => this.toMenu() }] });
-  }
-
-  private quit(): void {
-    this.disposePlay();
-    this.state = 'quit';
-    window.close(); // only works for windows a script opened; otherwise the screen below
-    const body = document.createElement('p');
-    body.className = 'lead';
-    body.textContent = 'You can close this tab now.';
-    this.menus.show({ layout: 'center', title: TITLE, body, items: [{ label: 'Back to the menu', onSelect: () => this.toMenu() }], onBack: () => this.toMenu() });
   }
 
   newGame(): void {

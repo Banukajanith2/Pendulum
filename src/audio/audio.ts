@@ -1,6 +1,23 @@
 import type { Ambience, SoundEvent, Surface } from './events';
 
 /**
+ * Your own sound files: anything in src/assets/sfx/ named after a sound (see the README
+ * there) replaces the synthesized version. `name-2.mp3`, `name-3.mp3`... are variations,
+ * picked at random. Collected at build time, so missing files cost nothing.
+ */
+const FILES = import.meta.glob('../assets/sfx/*.{mp3,m4a,ogg,wav}', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+
+function sampleUrls(): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [path, url] of Object.entries(FILES)) {
+    const file = path.split('/').pop()!.replace(/\.[a-z0-9]+$/i, '').toLowerCase();
+    const name = file.replace(/-\d+$/, '');
+    out.set(name, [...(out.get(name) ?? []), url]);
+  }
+  return out;
+}
+
+/**
  * All sound is synthesized with the Web Audio API (no files): filtered noise and simple
  * oscillators shaped by envelopes. Three beds run continuously (water, room tone, machine
  * hum) and follow the scene's ambience; events (steps, drips, rungs, valves, gates...)
@@ -23,6 +40,9 @@ export class AudioEngine {
   private machineBed!: GainNode;
   private machineOsc!: OscillatorNode;
   private volume = 0.7;
+  /** Decoded sound files by name (variations in a list). */
+  private readonly samples = new Map<string, AudioBuffer[]>();
+  private beds: { water: AudioNode; room: AudioNode[]; machine: OscillatorNode } | null = null;
   private bedLevel = 1;
   private listenerX = 0;
 
@@ -121,6 +141,70 @@ export class AudioEngine {
     this.machineBed.connect(this.master);
     this.machineBed.connect(this.reverbSend);
     this.machineOsc.start();
+    this.beds = { water: this.waterFilter, room: [roomFilter], machine: this.machineOsc };
+    void this.loadSamples();
+  }
+
+  /** Fetches and decodes the sound files, then swaps in any looping beds. */
+  private async loadSamples(): Promise<void> {
+    const ctx = this.ctx!;
+    await Promise.all(
+      [...sampleUrls()].map(async ([name, urls]) => {
+        const buffers: AudioBuffer[] = [];
+        for (const url of urls) {
+          try {
+            const res = await fetch(url);
+            buffers.push(await ctx.decodeAudioData(await res.arrayBuffer()));
+          } catch {
+            // An unreadable file: that sound stays synthesized.
+          }
+        }
+        if (buffers.length) this.samples.set(name, buffers);
+      }),
+    );
+    // Looping beds from files replace the synthesized ones.
+    const swap = (name: string, target: GainNode, synth: AudioNode | AudioNode[]): void => {
+      const buf = this.samples.get(name)?.[0];
+      if (!buf) return;
+      for (const n of Array.isArray(synth) ? synth : [synth]) n.disconnect();
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.connect(target);
+      src.start();
+    };
+    if (this.beds) {
+      swap('water-bed', this.waterBed, this.beds.water);
+      swap('room-tone', this.roomBed, this.beds.room);
+      if (this.samples.has('machine-hum')) {
+        this.machineOsc.disconnect();
+        const src = ctx.createBufferSource();
+        src.buffer = this.samples.get('machine-hum')![0]!;
+        src.loop = true;
+        src.connect(this.machineBed);
+        src.start();
+        this.machineLoop = src; // its speed follows the machine (playbackRate)
+      }
+    }
+  }
+
+  /** The machine hum from a file, when there is one (else the oscillator). */
+  private machineLoop: AudioBufferSourceNode | null = null;
+
+  /** Plays a sound file if one exists for `name`. Returns false to fall back to synthesis. */
+  private sample(name: string, gain: number, pan: number, send: number): boolean {
+    const list = this.samples.get(name);
+    if (!list?.length) return false;
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = list[Math.floor(Math.random() * list.length)]!;
+    src.playbackRate.value = 0.95 + Math.random() * 0.1; // a little life in repeats
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g);
+    this.out(g, pan, send);
+    src.start();
+    return true;
   }
 
   setVolume(v: number): void {
@@ -147,7 +231,8 @@ export class AudioEngine {
     this.reverbSend.gain.setTargetAtTime(0.28 + 0.2 * a.enclosed, t, tc);
     const m = Math.min(1, a.machine);
     this.machineBed.gain.setTargetAtTime(0.09 * m * this.bedLevel, t, 0.08);
-    this.machineOsc.frequency.setTargetAtTime(48 + 26 * m, t, 0.1);
+    if (this.machineLoop) this.machineLoop.playbackRate.setTargetAtTime(0.85 + 0.35 * m, t, 0.1);
+    else this.machineOsc.frequency.setTargetAtTime(48 + 26 * m, t, 0.1);
   }
 
   /** One-shot sound for a scene event. */
@@ -157,6 +242,7 @@ export class AudioEngine {
     const dx = x - this.listenerX;
     const pan = Math.max(-0.8, Math.min(0.8, dx / 9));
     const near = 1 / (1 + Math.abs(dx) / 7);
+    if (this.playFile(e, near, pan)) return;
     switch (e.type) {
       case 'step':
         return this.step(e.surface, (e.run ? 1.3 : 1) * near, pan);
@@ -201,9 +287,40 @@ export class AudioEngine {
     }
   }
 
+  /** Your files first: the name each event looks for (see src/assets/sfx/README.md). */
+  private playFile(e: SoundEvent, near: number, pan: number): boolean {
+    switch (e.type) {
+      case 'step':
+        return this.sample(`step-${e.surface}`, (e.run ? 1 : 0.8) * near, pan, 0.3);
+      case 'land':
+        return this.sample(`land-${e.surface}`, (0.7 + 0.3 * e.impact) * near, pan, 0.35) || this.sample(`step-${e.surface}`, near, pan, 0.35);
+      case 'rung':
+        return this.sample('rung', 0.8 * near, pan, 0.4);
+      case 'splash':
+        return this.sample('splash', near, pan, 0.5);
+      case 'drip':
+        return this.sample('drip', 0.8 * near, pan, 1);
+      case 'valve':
+        return this.sample('valve', near, pan, 0.4);
+      case 'lever':
+        return this.sample('lever', near, pan, 0.4);
+      case 'gate':
+        return this.sample('gate', near, pan, 0.5);
+      case 'thud':
+        return this.sample('press-thud', near, pan, 0.6);
+      case 'lamp':
+        return this.sample('lamp', 0.8, pan, 0.5);
+      case 'death':
+        return this.sample(e.cause === 'drown' ? 'drown' : 'death', 0.9, pan, 0.6) || (e.cause === 'drown' && this.sample('splash', 1, pan, 0.6));
+      case 'respawn':
+        return this.sample('respawn', 0.6, 0, 0.5);
+    }
+  }
+
   /** Quiet menu ticks. */
   ui(kind: 'move' | 'select' | 'back'): void {
     if (!this.ctx) return;
+    if (this.sample(`ui-${kind}`, 0.6, 0, 0.2)) return;
     if (kind === 'move') this.tone(660, 650, 'sine', 0.06, 0.025, 0, 0.3, 0.003);
     else if (kind === 'select') this.tone(440, 660, 'sine', 0.16, 0.035, 0, 0.4, 0.005);
     else this.tone(520, 380, 'sine', 0.14, 0.03, 0, 0.4, 0.005);
