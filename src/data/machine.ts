@@ -22,6 +22,8 @@ export interface MachineBase {
   xa: number;
   xb: number;
   ease: Ease;
+  /** Scenery only: it moves with the runner but has no solids or hazards (a demonstration). */
+  inert?: boolean;
 }
 
 /** A closed drive chain around two sprockets (centres a and b), the steps-driven cue. */
@@ -39,7 +41,8 @@ export interface DriveLoop {
  */
 export interface PressDef extends MachineBase {
   kind: 'press';
-  /** Head span in x and its height. */
+  /** Head span in x and its height. `raised`/`lowered` are the head bottom at phase 0 / 1
+   *  (a press may rise with phase: then `lowered` > `raised`). */
   x0: number;
   x1: number;
   headHeight: number;
@@ -47,6 +50,8 @@ export interface PressDef extends MachineBase {
   lowered: number;
   /** Floor under the head (the crush zone is between it and the head). */
   floorY: number;
+  /** Visual depth of the whole press (0 = on the gameplay plane; behind it for scenery). */
+  z?: number;
   /** Underside of the beam the rams hang from (visual). */
   housingY: number;
   drive: DriveLoop[];

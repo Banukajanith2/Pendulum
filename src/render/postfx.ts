@@ -45,6 +45,7 @@ export class PostFX {
         tScene: { value: this.target.texture },
         uResolution: { value: new Vector2(1, 1) },
         uTime: { value: 0 },
+        uFade: { value: 0 },
         uRamp: { value: ramp.colors },
         uRampLum: { value: ramp.lums },
       },
@@ -59,6 +60,7 @@ export class PostFX {
         uniform sampler2D tScene;
         uniform vec2 uResolution;
         uniform float uTime;
+        uniform float uFade;
         uniform vec3 uRamp[6];
         uniform float uRampLum[6];
         varying vec2 vUv;
@@ -106,6 +108,8 @@ export class PostFX {
           float n = hash(floor(gl_FragCoord.xy) + fract(uTime * 7.13) * vec2(97.0, 61.0)) - 0.5;
           c += n * ${GRADE.grain.toFixed(3)} * (1.0 - 0.6 * l);
 
+          // Death: fade to dark (no text, no flash).
+          c *= 1.0 - uFade;
           gl_FragColor = vec4(c, 1.0);
         }
       `,
@@ -122,8 +126,10 @@ export class PostFX {
     (this.material.uniforms.uResolution!.value as Vector2).set(width, height);
   }
 
-  render(scene: Scene, camera: Camera, time: number): void {
+  /** `fade`: 0 = normal, 1 = black. */
+  render(scene: Scene, camera: Camera, time: number, fade = 0): void {
     this.material.uniforms.uTime!.value = time;
+    this.material.uniforms.uFade!.value = fade;
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(scene, camera);
     this.renderer.setRenderTarget(null);

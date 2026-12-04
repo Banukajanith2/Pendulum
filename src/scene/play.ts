@@ -1,4 +1,4 @@
-import { DirectionalLight, Fog, HemisphereLight, Mesh, MeshLambertMaterial, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshLambertMaterial, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { LIGHTS } from '../config/look';
 import { PALETTE } from '../config/palette';
 import { TUNING } from '../config/tuning';
@@ -6,13 +6,16 @@ import type { Input } from '../core/input';
 import type { Interactable, LevelData } from '../data/level';
 import { INTERACTIONS } from '../interact/defs';
 import { xForPhase } from '../machines/phase';
-import { MachineSystem } from '../machines/system';
+import type { MachineSystem } from '../machines/system';
 import { createBackdrop } from '../render/backdrop';
+import { createFloodWater, type FloodWater } from '../render/floodWater';
 import { RunnerAnimator } from '../runner/animator';
-import { RunnerController } from '../runner/controller';
+import type { RunnerController } from '../runner/controller';
 import { createRunnerMaterial, type RunnerMaterial } from '../runner/material';
 import { createRunnerModel, type RunnerModel } from '../runner/model';
-import { buildInteractables, buildPlayfield, type ObjectPart, type SeedFn } from './levelVisuals';
+import { World } from '../world/world';
+import { Drips } from './drips';
+import { buildGates, buildInteractables, buildPlayfield, type ObjectPart, type SeedFn } from './levelVisuals';
 import { MachineRig } from './machines';
 import type { GameScene } from './types';
 
@@ -22,7 +25,13 @@ export interface DecorContext {
   material: MeshLambertMaterial;
   seed: SeedFn;
 }
-export type Decor = (ctx: DecorContext) => ((t: number) => void) | void;
+/** What decor may react to each frame (e.g. a far figure triggered by progress). */
+export interface DecorView {
+  runnerX: number;
+  runnerY: number;
+  furthestX: number;
+}
+export type Decor = (ctx: DecorContext) => ((t: number, view: DecorView) => void) | void;
 
 export interface PlaySceneOptions {
   level: LevelData;
@@ -33,10 +42,15 @@ export interface PlaySceneOptions {
   seed?: number;
 }
 
+const smoothstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
 /**
  * A playable room: the runner, its controller and follow camera in a level built from
- * data, with interactable objects and position-driven machines. Visuals come from the
- * same level data the controller collides against.
+ * data, with interactable objects, gates, position-driven machines and flood water. The
+ * simulation is a `World` (pure); this adds visuals built from the same level data.
  *
  * Keys: A/D move, Shift run, Space jump, W/S climb (W also jumps away from ladders),
  * E use the nearest object, K (dev) kill the runner.
@@ -47,14 +61,20 @@ export class PlayScene implements GameScene {
 
   private readonly level: LevelData;
   /** Public for dev tooling (scenario screenshots read and place the runner). */
+  readonly world: World;
   readonly controller: RunnerController;
   readonly machines: MachineSystem;
   private readonly rig: MachineRig | null = null;
+  private readonly gateGroups: Group[];
+  private readonly water: FloodWater | null = null;
+  private readonly drips: Drips | null = null;
   private readonly runner: RunnerModel;
   private readonly runnerMat: RunnerMaterial;
   private readonly animator: RunnerAnimator;
   private readonly backdrop = createBackdrop(this.camera);
-  private readonly decorUpdate: ((t: number) => void) | null;
+  private readonly ambient: HemisphereLight;
+  private readonly sun: DirectionalLight;
+  private readonly decorUpdate: ((t: number, view: DecorView) => void) | null;
   /**
    * Interactable objects: the moving part(s) and the animated value (fixed step), its
    * previous value for interpolation, and `base` (where a one-shot left it).
@@ -66,31 +86,39 @@ export class PlayScene implements GameScene {
   private killRequested = false;
   private active = false;
 
-  // Camera state (fixed step) and its previous value for interpolation.
-  private cam = { x: 0, y: 0, lead: 0, anchorY: 0 };
-  private prevCam = { x: 0, y: 0 };
+  // Camera state (fixed step) and its previous value for interpolation; the framing
+  // (distance, height) eases between camera zones.
+  private cam = { x: 0, y: 0, lead: 0, anchorY: 0, distance: TUNING.camera.distance, height: TUNING.camera.height, light: 1 };
+  private prevCam = { x: 0, y: 0, distance: TUNING.camera.distance, light: 1 };
   private time = 0;
   private prevTime = 0;
+  // Water ripples from the runner, and the death / respawn fade.
+  private wadeDistance = 0;
+  private idleRipple = 0;
+  private wasInAir = false;
+  private sinceRespawn = 99;
 
   constructor(private readonly input: Input, opts: PlaySceneOptions) {
     this.level = opts.level;
     this.seed = opts.seed ?? 4000;
     const seed = (): number => this.seed++;
-    this.controller = new RunnerController(this.level);
-    const crush = TUNING.body.height + TUNING.machines.crushMargin;
-    this.machines = new MachineSystem(this.level.machines ?? [], crush, this.controller.x);
-    this.controller.applyMachines(this.machines.movers, this.machines.hazards);
+    this.world = new World(this.level);
+    this.controller = this.world.controller;
+    this.machines = this.world.machines;
     if (opts.startX !== undefined) this.teleport(opts.startX);
 
     this.scene.fog = new Fog(PALETTE.fog, 1, 2); // enables the Pendulum fog chunks
     this.scene.add(this.backdrop.mesh);
-    this.scene.add(new HemisphereLight(LIGHTS.ambientSky, LIGHTS.ambientGround, LIGHTS.ambient));
-    const sun = new DirectionalLight(LIGHTS.shaftColor, LIGHTS.shaft);
-    sun.position.set(0.34, 0.94, 0.25).multiplyScalar(30);
-    this.scene.add(sun);
+    this.ambient = new HemisphereLight(LIGHTS.ambientSky, LIGHTS.ambientGround, LIGHTS.ambient);
+    this.scene.add(this.ambient);
+    this.sun = new DirectionalLight(LIGHTS.shaftColor, LIGHTS.shaft);
+    this.sun.position.set(0.34, 0.94, 0.25).multiplyScalar(30);
+    this.scene.add(this.sun);
 
     const world = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    const playfield = new Mesh(buildPlayfield(this.level, seed).build(), world);
+    const field = buildPlayfield(this.level, seed);
+    this.gateGroups = buildGates(this.scene, world, this.level.gates ?? [], field);
+    const playfield = new Mesh(field.build(), world);
     playfield.matrixAutoUpdate = false;
     this.scene.add(playfield);
     this.decorUpdate = opts.decor?.({ scene: this.scene, material: world, seed }) ?? null;
@@ -98,6 +126,11 @@ export class PlayScene implements GameScene {
       this.objects.push({ obj: this.level.interactables[i]!, parts, value: 0, prev: 0, base: 0 });
     });
     if (this.machines.states.length) this.rig = new MachineRig(this.scene, world, this.machines, seed);
+    if (this.world.water) {
+      this.water = createFloodWater(this.world.water.level);
+      this.scene.add(this.water.mesh);
+      if (this.level.drips?.length) this.drips = new Drips(this.scene, world, this.level.drips, this.water);
+    }
 
     this.runnerMat = createRunnerMaterial();
     this.runner = createRunnerModel(this.runnerMat.material);
@@ -105,7 +138,7 @@ export class PlayScene implements GameScene {
     this.scene.add(this.runner.root);
     this.animator = new RunnerAnimator(this.runner);
     // One-shots leave the object where they finished (a turned valve stays turned).
-    this.controller.onInteractEnd = (i) => {
+    this.world.onInteractEnd = (i) => {
       const o = this.objects.find((x) => x.obj === i.obj);
       const def = INTERACTIONS[i.obj.type];
       if (o && !def.hold) o.base += def.value(def.duration);
@@ -125,24 +158,43 @@ export class PlayScene implements GameScene {
     this.rig?.setDebug(on);
   }
 
-  /** F3 lines: the runner's state and each machine's phase. */
+  /** F3 lines: the runner's state, the water and each machine's phase. */
   debugInfo(): string {
     const c = this.controller;
-    const runner = `runner   x ${c.x.toFixed(2)}  y ${c.y.toFixed(2)}  ${c.mode}${c.riding ? `  riding ${c.riding}` : ''}${c.mode === 'dead' ? `  (${c.deathCause})` : ''}`;
-    return this.rig ? `${runner}\n${this.rig.debugText()}` : runner;
+    const w = this.world.water;
+    const lines = [
+      `runner   x ${c.x.toFixed(2)}  y ${c.y.toFixed(2)}  ${c.mode}${c.riding ? `  riding ${c.riding}` : ''}${c.mode === 'dead' ? `  (${c.deathCause})` : ''}`,
+    ];
+    if (w) lines.push(`water    ${w.level.toFixed(3)}  furthest x ${w.furthest.toFixed(1)}`);
+    if (this.rig) lines.push(this.rig.debugText());
+    return lines.join('\n');
+  }
+
+  /** Death: a beat of the death pose, fade to dark, respawn in the dark, fade back in. */
+  fade(): number {
+    const c = this.controller;
+    const D = TUNING.death;
+    if (c.mode === 'dead') return smoothstep(D.fadeOutStart, D.fadeOutEnd, c.deathTime);
+    return 1 - smoothstep(0, D.fadeIn, this.sinceRespawn);
   }
 
   update(dt: number): void {
     const c = this.controller;
     this.prevTime = this.time;
     this.time += dt;
+    this.sinceRespawn += dt;
     if (this.killRequested) {
       c.die('debug');
       this.killRequested = false;
     }
     const wasDead = c.mode === 'dead';
-    this.machines.step(c, dt, this.input);
-    if (wasDead && c.mode !== 'dead') this.snapCamera(); // respawned
+    const wasY = c.y;
+    this.world.step(dt, this.input);
+    if (wasDead && c.mode !== 'dead') {
+      this.snapCamera(); // respawned, in the dark
+      this.sinceRespawn = 0;
+    }
+    this.updateRipples(dt, wasDead, wasY);
 
     // Objects: follow their animation while used; held ones relax when let go.
     const act = c.interaction?.phase === 'act' ? c.interaction : null;
@@ -171,6 +223,44 @@ export class PlayScene implements GameScene {
     this.updateCamera(dt);
   }
 
+  /** Rings on the water: steps while wading, a calm ring now and then, landings, splashes. */
+  private updateRipples(dt: number, wasDead: boolean, wasY: number): void {
+    const water = this.water;
+    const level = this.world.water?.level;
+    if (!water || level === undefined) return;
+    const c = this.controller;
+    const depth = level - c.y;
+    const inWater = depth > 0 && c.mode !== 'climb';
+    if (c.mode === 'dead') {
+      // Fell in: one splash where the water closed over the runner.
+      if (!wasDead && c.deathCause === 'drown') water.ripple(c.x, 0, 0.14);
+      return;
+    }
+    if (!inWater) {
+      this.wasInAir = c.mode === 'air';
+      return;
+    }
+    const strength = 0.018 + 0.03 * Math.min(1, depth / 0.6);
+    if (this.wasInAir && c.mode !== 'air') water.ripple(c.x, 0.05, 0.04 + 0.05 * c.landImpact);
+    if (c.mode === 'air' && wasY >= level && c.y < level) water.ripple(c.x, 0, 0.08); // dropped in
+    this.wasInAir = c.mode === 'air';
+    const moved = Math.abs(c.x - c.prevX);
+    if (moved > 1e-4) {
+      this.wadeDistance += moved;
+      this.idleRipple = 0;
+      if (this.wadeDistance > 0.42) {
+        this.wadeDistance = 0;
+        water.ripple(c.x + c.facing * 0.12, 0.08, strength);
+      }
+    } else {
+      this.idleRipple += dt;
+      if (this.idleRipple > 1.7) {
+        this.idleRipple = 0;
+        water.ripple(c.x, 0.05, strength * 0.45);
+      }
+    }
+  }
+
   render(alpha: number): number {
     const c = this.controller;
     const t = this.prevTime + (this.time - this.prevTime) * alpha;
@@ -186,13 +276,20 @@ export class PlayScene implements GameScene {
     this.runner.root.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
     this.animator.apply(alpha);
     this.rig?.render(alpha);
+    this.world.gates.states.forEach((g, i) => {
+      this.gateGroups[i]!.position.y = g.def.bottom + g.prevLift + (g.lift - g.prevLift) * alpha;
+    });
 
     const cx = this.prevCam.x + (this.cam.x - this.prevCam.x) * alpha;
     const cy = this.prevCam.y + (this.cam.y - this.prevCam.y) * alpha;
+    const dist = this.prevCam.distance + (this.cam.distance - this.prevCam.distance) * alpha;
     const C = TUNING.camera;
     const swayX = Math.sin(t * C.swaySpeed * 0.63 + 1.3) * C.sway * 0.6;
     const swayY = Math.sin(t * C.swaySpeed) * C.sway;
-    this.camera.position.set(cx + swayX, cy + swayY, C.distance);
+    this.camera.position.set(cx + swayX, cy + swayY, dist);
+    const light = this.prevCam.light + (this.cam.light - this.prevCam.light) * alpha;
+    this.ambient.intensity = LIGHTS.ambient * light;
+    this.sun.intensity = LIGHTS.shaft * light;
     this.camera.lookAt(cx + swayX * 0.5, cy - C.lookDown, 0);
     this.camera.updateMatrixWorld();
 
@@ -202,22 +299,42 @@ export class PlayScene implements GameScene {
       for (const part of o.parts) part.group.rotation.z = v * part.scale * o.obj.side;
     }
 
-    this.decorUpdate?.(t);
+    const w = this.world.water;
+    if (this.water && w) {
+      this.water.setLevel(w.prevLevel + (w.level - w.prevLevel) * alpha);
+      this.water.update(t, cx);
+      this.water.setReflect(0.03 + 0.4 * light ** 4); // a dark roof mirrors dark
+      this.drips?.render(t, w.level, cx);
+    }
+    this.decorUpdate?.(t, { runnerX: this.runner.root.position.x, runnerY: this.runner.root.position.y, furthestX: w?.furthest ?? c.x });
     this.backdrop.setTime(t);
     if (this.runner.lampLight) {
       this.runner.lampLight.intensity = this.lampBase * (1 + 0.04 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1));
     }
     this.runner.root.updateMatrixWorld(true);
     this.runnerMat.update(this.camera, this.runner.lampWorld(this.lampPos));
+    this.water?.setLamp(this.lampPos.x, this.lampPos.y, this.lampPos.z);
     return t;
   }
 
   // ------------------------------------------------------------------ camera
 
+  /** The framing for the runner's x: its camera zone, or the default. */
+  private zoneFraming(): { distance: number; height: number; light: number } {
+    const x = this.controller.x;
+    const z = this.level.camera?.find((k) => x >= k.x0 && x < k.x1);
+    return { distance: z?.distance ?? TUNING.camera.distance, height: z?.height ?? TUNING.camera.height, light: z?.light ?? 1 };
+  }
+
   private updateCamera(dt: number): void {
     const C = TUNING.camera;
     const c = this.controller;
-    this.prevCam = { x: this.cam.x, y: this.cam.y };
+    this.prevCam = { x: this.cam.x, y: this.cam.y, distance: this.cam.distance, light: this.cam.light };
+    const zone = this.zoneFraming();
+    const k = 1 - Math.exp(-C.zoneLag * dt);
+    this.cam.distance += (zone.distance - this.cam.distance) * k;
+    this.cam.light += (zone.light - this.cam.light) * k;
+    this.cam.height += (zone.height - this.cam.height) * k;
     // Lead in the facing direction, eased, and only while moving or climbing out.
     const moving = Math.abs(c.vx) > 0.2;
     const leadTarget = moving ? c.facing * C.lookAhead : this.cam.lead * 0.98;
@@ -228,7 +345,7 @@ export class PlayScene implements GameScene {
     else if (c.y < this.cam.anchorY - C.deadZoneY) this.cam.anchorY = c.y + C.deadZoneY;
     if (c.grounded || c.mode === 'climb') this.cam.anchorY += (c.y - this.cam.anchorY) * (1 - Math.exp(-2 * dt));
     const tx = c.x + this.cam.lead;
-    const ty = this.cam.anchorY + C.height;
+    const ty = this.cam.anchorY + this.cam.height;
     this.cam.x += (tx - this.cam.x) * (1 - Math.exp(-C.lagX * dt));
     this.cam.y += (ty - this.cam.y) * (1 - Math.exp(-C.lagY * dt));
   }
@@ -238,12 +355,7 @@ export class PlayScene implements GameScene {
    * stands on the highest walkable surface at x (machines posed for that x first).
    */
   teleport(x: number, y?: number): void {
-    const c = this.controller;
-    c.respawn();
-    c.x = c.prevX = x;
-    this.machines.snap(x);
-    c.y = c.prevY = y ?? this.groundAt(x);
-    c.applyMachines(this.machines.movers, this.machines.hazards);
+    this.world.teleport(x, y);
     this.snapCamera();
   }
 
@@ -256,17 +368,8 @@ export class PlayScene implements GameScene {
 
   private snapCamera(): void {
     const c = this.controller;
-    this.cam = { x: c.x, y: c.y + TUNING.camera.height, lead: 0, anchorY: c.y };
-    this.prevCam = { x: this.cam.x, y: this.cam.y };
-  }
-
-  /** The highest walkable top under x (static ground and machine parts, not one-way ledges or walls). */
-  private groundAt(x: number): number {
-    let best = -Infinity;
-    for (const s of [...this.level.solids, ...this.machines.movers]) {
-      if (s.oneWay || x < s.x0 || x > s.x1 || s.look === 'wall') continue;
-      best = Math.max(best, s.top);
-    }
-    return best === -Infinity ? this.level.spawn.y : best;
+    const zone = this.zoneFraming();
+    this.cam = { x: c.x, y: c.y + zone.height, lead: 0, anchorY: c.y, distance: zone.distance, height: zone.height, light: zone.light };
+    this.prevCam = { x: this.cam.x, y: this.cam.y, distance: zone.distance, light: zone.light };
   }
 }

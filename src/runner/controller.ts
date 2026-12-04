@@ -76,6 +76,8 @@ export class RunnerController {
   /** The moving part the runner rode this step (null when not riding), and its velocity. */
   riding: string | null = null;
   platformVy = 0;
+  /** Flood water surface height (set by the scene each step; −∞ = no water). */
+  waterY = -Infinity;
   private lastDt = 1 / 60;
 
   /** Gravity and jump speed derived from the tuned height and time to apex. */
@@ -255,7 +257,8 @@ export class RunnerController {
   private updateMove(dt: number, input: ControlInput, axis: number): void {
     const m = this.t.move;
     const wasGrounded = this.grounded;
-    const top = (input.held('run') ? m.runSpeed : m.walkSpeed) * axis;
+    const wading = this.waterY - this.y > this.t.water.wadeDepth;
+    const top = (input.held('run') ? m.runSpeed : m.walkSpeed) * axis * (wading ? this.t.water.wadeFactor : 1);
     let accel: number;
     if (wasGrounded) {
       if (axis === 0) accel = m.groundDecel;
@@ -299,6 +302,7 @@ export class RunnerController {
 
     if (this.mode === 'ground') this.updateCheckpoint();
     if (this.y < this.t.death.fallY) this.die('fall');
+    else if (this.waterY - this.y > this.t.water.drownDepth) this.die('drown');
   }
 
   /** The furthest checkpoint passed while standing or climbing at about its height. */

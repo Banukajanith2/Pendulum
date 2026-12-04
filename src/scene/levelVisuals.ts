@@ -1,8 +1,9 @@
 import { Group, Mesh, Vector3, type MeshLambertMaterial, type Scene } from 'three';
 import { PALETTE } from '../config/palette';
 import { TUNING } from '../config/tuning';
-import type { Interactable, LevelData, Solid } from '../data/level';
-import { GeoBuilder, catwalk, gear, girder, ladder, pipeRun, valveWheel } from '../kit';
+import type { Gate, Interactable, LevelData, Solid } from '../data/level';
+import { Rng } from '../core/rng';
+import { GeoBuilder, catwalk, gear, girder, ladder, mixHex, pipeRun, valveWheel } from '../kit';
 
 /**
  * Visuals built from level data (the same data the controller collides against): solids,
@@ -32,13 +33,29 @@ function buildSolid(b: GeoBuilder, s: Solid, seed: SeedFn): void {
   const w = s.x1 - s.x0;
   const cx = (s.x0 + s.x1) / 2;
   if (s.look === 'wall') {
-    b.box(w, s.top - s.bottom, 3, PALETTE.dark, { x: cx, y: (s.top + s.bottom) / 2, z: -0.4 });
+    // Deep enough to meet any back wall behind the playfield (no seam of fog at its edge).
+    b.box(w, s.top - s.bottom, 4.6, PALETTE.dark, { x: cx, y: (s.top + s.bottom) / 2, z: -0.9 });
     b.addColored(girder({ seed: seed(), length: s.top - s.bottom, size: 0.5, tone: PALETTE.black }), {
       x: s.x0 < 0 ? s.x1 - 0.25 : s.x0 + 0.25,
       y: (s.top + s.bottom) / 2,
       z: 1.1,
       rz: HALF_PI,
     });
+    return;
+  }
+  if (s.look === 'stone') {
+    stone(b, s, seed());
+    return;
+  }
+  if (s.look === 'ceiling') {
+    // A heavy roof slab reaching toward the camera (it frames the top of the screen), with
+    // ribs under it and a dark lip.
+    const h = s.top - s.bottom;
+    b.box(w, h, 5.2, PALETTE.dark, { x: cx, y: (s.top + s.bottom) / 2, z: 0.2 }, { under: 0.6 });
+    for (let x = s.x0 + 1.2; x < s.x1 - 0.5; x += 2.6) {
+      b.box(0.35, 0.3, 5.2, PALETTE.black, { x, y: s.bottom - 0.15, z: 0.2 });
+    }
+    b.box(w, 0.4, 0.3, PALETTE.black, { x: cx, y: s.bottom + 0.1, z: 2.7 });
     return;
   }
   if (s.look === 'block') {
@@ -73,6 +90,87 @@ function buildSolid(b: GeoBuilder, s: Solid, seed: SeedFn): void {
       z: -0.35,
       rz: HALF_PI,
     });
+  }
+}
+
+/**
+ * Wet masonry: a slab of big blocks with mortar seams, a pale worn edge on top. Floors
+ * (thick, or sunk to their bottom) run deep into the tunnel; short blocks standing on the
+ * floor are narrower so they read as objects.
+ */
+function stone(b: GeoBuilder, s: Solid, seed: number): void {
+  const rng = new Rng(seed);
+  const w = s.x1 - s.x0;
+  const h = s.top - s.bottom;
+  const cx = (s.x0 + s.x1) / 2;
+  const object = h < 1.3 && s.bottom > -0.5;
+  const depth = object ? 1.4 : 4.4;
+  const z = object ? -0.1 : -0.3;
+  const tone = object ? PALETTE.mid : mixHex(PALETTE.mid, PALETTE.dark, 0.35);
+  b.box(w, h, depth, tone, { x: cx, y: (s.top + s.bottom) / 2, z }, { bottom: 0.35, over: 1.05 });
+  // Worn top edge, catching a little light.
+  b.box(w + 0.04, 0.06, 0.1, PALETTE.light, { x: cx, y: s.top - 0.03, z: z + depth / 2 - 0.04 });
+  // Block courses on the front face: a horizontal seam every ~0.6, staggered joints.
+  const face = z + depth / 2 + 0.005;
+  const seam = mixHex(tone, PALETTE.black, 0.55);
+  let row = 0;
+  for (let y = s.top - 0.55; y > Math.max(s.bottom, -1.6); y -= 0.55, row++) {
+    b.box(w, 0.035, 0.02, seam, { x: cx, y, z: face }, { bottom: 1, over: 1 });
+    const course = row % 2 ? 0.55 : 0;
+    for (let x = s.x0 + 0.4 + course + rng.range(0, 0.3); x < s.x1 - 0.2; x += 1.1 + rng.range(-0.2, 0.25)) {
+      b.box(0.035, 0.55, 0.02, seam, { x, y: y + 0.275, z: face }, { bottom: 1, over: 1 });
+    }
+  }
+}
+
+/** Sluice gates across the way: a ribbed steel leaf in guides; the leaf rises when opened. */
+export function buildGates(scene: Scene, material: MeshLambertMaterial, gates: readonly Gate[], b: GeoBuilder): Group[] {
+  return gates.map((g) => {
+    const h = g.top - g.bottom;
+    const cx = (g.x0 + g.x1) / 2;
+    const w = g.x1 - g.x0;
+    // Guides either side of the leaf, from the floor into the roof.
+    for (const dx of [-w / 2 - 0.12, w / 2 + 0.12]) b.box(0.14, h + g.rise + 0.4, 0.3, PALETTE.dark, { x: cx + dx, y: g.bottom + (h + g.rise) / 2, z: -0.95 });
+    const leaf = new GeoBuilder();
+    leaf.box(w, h, 2.4, PALETTE.mid, { y: h / 2, z: -0.1 }, { bottom: 0.5 });
+    for (let y = 0.35; y < h; y += 0.6) leaf.box(w + 0.08, 0.1, 2.44, PALETTE.dark, { y, z: -0.1 });
+    leaf.box(w + 0.1, 0.12, 2.5, PALETTE.light, { y: 0.06, z: -0.1 });
+    const group = new Group();
+    group.position.set(cx, g.bottom, 0);
+    group.add(new Mesh(leaf.build(), material));
+    scene.add(group);
+    return group;
+  });
+}
+
+/**
+ * A brass valve tag hanging on a short chain: the runner's name (a long row of stamped
+ * marks) and a date (a short row). `wear` 0 = crisp, 1 = worn smooth.
+ */
+export function brassTag(b: GeoBuilder, x: number, y: number, z: number, wear: number, seed: number): void {
+  const rng = new Rng(seed);
+  const tw = 0.17;
+  const th = 0.22;
+  const tilt = rng.range(-0.12, 0.12);
+  b.box(0.012, 0.08, 0.012, PALETTE.light, { x, y: y + th / 2 + 0.04, z });
+  const plate = mixHex(PALETTE.amber, PALETTE.light, wear * 0.25);
+  b.box(tw, th, 0.012, plate, { x, y, z, rz: tilt }, { bottom: 0.9 });
+  const groove = mixHex(PALETTE.black, plate, 0.3 + wear * 0.55);
+  const cos = Math.cos(tilt);
+  const sin = Math.sin(tilt);
+  for (const row of [
+    { y: 0.045, count: rng.int(4, 6), h: 0.03 },
+    { y: -0.04, count: 3, h: 0.022 },
+  ]) {
+    const widths = Array.from({ length: row.count }, () => rng.range(0.012, 0.022));
+    const total = widths.reduce((a, v) => a + v, 0) + 0.008 * (row.count - 1);
+    let lx = -total / 2;
+    for (const wd of widths) {
+      const px = lx + wd / 2;
+      lx += wd + 0.008;
+      if (rng.next() < wear * 0.5) continue;
+      b.box(wd, row.h, 0.006, groove, { x: x + px * cos - row.y * sin, y: y + px * sin + row.y * cos, z: z + 0.008, rz: tilt }, { bottom: 1, over: 1 });
+    }
   }
 }
 
@@ -116,6 +214,8 @@ export function buildInteractables(scene: Scene, material: MeshLambertMaterial, 
       const w = new GeoBuilder();
       w.addColored(valveWheel({ seed: seed(), radius: I.valve.radius, tone: PALETTE.light, tag: false, spokes: 4 }));
       part(w, x, cy, -0.12);
+      // The brass tag hangs from the supply pipe under the wheel (it doesn't spin with it).
+      if (o.wear !== undefined) brassTag(base, x + 0.02, cy - I.valve.radius - 0.2, -0.38, o.wear, seed());
     } else {
       // Gearbox with a crank on its face, driving a gear mounted behind it.
       const ay = y + I.crank.axleY;

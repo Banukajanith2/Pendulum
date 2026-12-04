@@ -20,9 +20,46 @@ export interface Solid extends Rect {
   oneWay?: boolean;
   /**
    * How the scene draws it: 'catwalk' stands on columns, 'gantry' hangs from rods above
-   * (keeps the space under it clear), 'block' is a machine housing, 'wall' a bulkhead.
+   * (keeps the space under it clear), 'block' is a machine housing, 'wall' a bulkhead,
+   * 'stone' a wet masonry floor or ledge, 'ceiling' a tunnel roof (frames the screen).
    */
-  look?: 'catwalk' | 'gantry' | 'block' | 'wall';
+  look?: 'catwalk' | 'gantry' | 'block' | 'wall' | 'stone' | 'ceiling';
+}
+
+/**
+ * A gate that blocks the way until an interactable opens it (its `opens`). Closed it is
+ * this rect; opening lifts it by `rise` over `openTime` seconds. It stays open.
+ */
+export interface Gate extends Rect {
+  id: string;
+  rise: number;
+  openTime: number;
+}
+
+/**
+ * Flood water. The level is a ratchet: it follows the furthest x the runner has reached
+ * (keys [x, level], linear between them), so backing up never floods the runner.
+ */
+export interface WaterDef {
+  keys: readonly (readonly [number, number])[];
+}
+
+/** Camera framing over a stretch of the level: tighter in tunnels, wider in halls. */
+export interface CameraZone {
+  x0: number;
+  x1: number;
+  distance: number;
+  height: number;
+  /** Ambient and shaft light multiplier (tunnels are darker; the lamp carries them). */
+  light?: number;
+}
+
+/** A pipe that drips into the water (x, and the height the drops fall from). */
+export interface Drip {
+  x: number;
+  y: number;
+  /** Seconds between drops (each drop jitters around it). */
+  every: number;
 }
 
 /** A machine's solid part this fixed step, with how far it moved since the last one. */
@@ -54,6 +91,10 @@ export interface Interactable {
   /** Floor height it stands on. */
   y: number;
   side: 1 | -1;
+  /** A gate this object opens once used (one-shots open it when they finish). */
+  opens?: string;
+  /** Valves: tag wear, 0 = crisp new brass, 1 = worn smooth. */
+  wear?: number;
 }
 
 export interface Checkpoint {
@@ -69,4 +110,8 @@ export interface LevelData {
   checkpoints: Checkpoint[];
   /** Position-driven machines (see src/machines/). */
   machines?: MachineDef[];
+  gates?: Gate[];
+  water?: WaterDef;
+  camera?: CameraZone[];
+  drips?: Drip[];
 }

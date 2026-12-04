@@ -181,15 +181,18 @@ export class MachineRig {
   private buildPress(scene: Scene, material: MeshLambertMaterial, b: GeoBuilder, state: MachineState, def: PressDef, seed: SeedFn): PressRig {
     const w = def.x1 - def.x0;
     const cx = (def.x0 + def.x1) / 2;
+    const z = def.z ?? 0;
+    // Rams sit behind the head's middle, so a runner riding the head passes in front of them.
+    const ramZ = z - 0.3;
     // Beam the rams hang from, bolted under the gantry.
-    b.box(w + 0.6, 0.6, 1.0, PALETTE.mid, { x: cx, y: def.housingY + 0.3 }, { bottom: 0.5 });
-    b.box(w + 0.7, 0.08, 1.1, PALETTE.dark, { x: cx, y: def.housingY + 0.04 });
+    b.box(w + 0.6, 0.6, 1.0, PALETTE.mid, { x: cx, y: def.housingY + 0.3, z }, { bottom: 0.5 });
+    b.box(w + 0.7, 0.08, 1.1, PALETTE.dark, { x: cx, y: def.housingY + 0.04, z });
     // Guide columns either side of the head, behind the walking plane.
     for (const x of [def.x0 - 0.18, def.x1 + 0.18]) {
       b.addColored(girder({ seed: seed(), length: def.housingY - def.floorY, size: 0.26, tone: PALETTE.dark }), {
         x,
         y: (def.housingY + def.floorY) / 2,
-        z: -0.5,
+        z: z - 0.5,
         rz: HALF_PI,
       });
     }
@@ -197,14 +200,14 @@ export class MachineRig {
     const ramX = [def.x0 + 0.38, def.x1 - 0.38];
     const barrel = 0.5;
     for (const x of ramX) {
-      b.cylinder(0.17, 0.17, barrel, 10, PALETTE.light, { x, y: def.housingY - barrel / 2 }, { bottom: 0.7 });
-      b.cylinder(0.2, 0.2, 0.06, 10, PALETTE.mid, { x, y: def.housingY - barrel });
+      b.cylinder(0.17, 0.17, barrel, 10, PALETTE.light, { x, y: def.housingY - barrel / 2, z: ramZ }, { bottom: 0.7 });
+      b.cylinder(0.2, 0.2, 0.06, 10, PALETTE.mid, { x, y: def.housingY - barrel, z: ramZ });
     }
     const rodTop = def.housingY - barrel;
     const rodGeo = new GeoBuilder({ ao: { bottom: 1 } }).cylinder(0.075, 0.075, 1, 8, PALETTE.pale, { y: -0.5 }).build();
     const rods = ramX.map((x) => {
       const rod = new Mesh(rodGeo, material);
-      rod.position.set(x, rodTop, 0);
+      rod.position.set(x, rodTop, ramZ);
       scene.add(rod);
       return rod;
     });
@@ -215,9 +218,9 @@ export class MachineRig {
     h.box(w, H - 0.1, 1.1, PALETTE.dark, { y: 0.1 + (H - 0.1) / 2 }, { bottom: 0.6 });
     h.box(w + 0.06, 0.1, 1.16, PALETTE.light, { y: 0.05 }, { bottom: 0.8 });
     for (let i = 0; i <= 4; i++) h.box(0.06, H - 0.14, 0.06, PALETTE.mid, { x: -w / 2 + 0.12 + (i * (w - 0.24)) / 4, y: 0.1 + (H - 0.14) / 2, z: 0.56 });
-    for (const x of ramX) h.box(0.3, 0.1, 0.3, PALETTE.mid, { x: x - cx, y: H + 0.05 });
+    for (const x of ramX) h.box(0.3, 0.1, 0.3, PALETTE.mid, { x: x - cx, y: H + 0.05, z: -0.3 });
     const head = new Group();
-    head.position.x = cx;
+    head.position.set(cx, 0, z);
     head.add(new Mesh(h.build(), material));
     scene.add(head);
 
@@ -247,7 +250,8 @@ export class MachineRig {
       // Gearbox at the top sprocket, with a shaft into the beam.
       const [gx, gy] = last.b;
       b.box(0.5, 0.5, 0.5, PALETTE.dark, { x: gx, y: gy, z: last.z - 0.35 });
-      b.bar(V(gx, gy, last.z - 0.35), V(def.x0 - 0.3, gy, last.z - 0.35), 0.09, 0.09, PALETTE.mid);
+      const toward = gx > def.x1 ? def.x1 + 0.3 : def.x0 - 0.3;
+      b.bar(V(gx, gy, last.z - 0.35), V(toward, gy, last.z - 0.35), 0.09, 0.09, PALETTE.mid);
     }
     return { kind: 'press', state, def, head, rods, rodTop, loops, sprockets };
   }

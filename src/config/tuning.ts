@@ -117,11 +117,26 @@ export const TUNING = {
     crushSquashTime: 0.07,
   },
 
+  /** Flood water (levels are data: LevelData.water). */
+  water: {
+    /** Deeper than this over the feet, the runner wades (slower). */
+    wadeDepth: 0.4,
+    wadeFactor: 0.78,
+    /** Drowns when the water is this far above the feet (over the hood). */
+    drownDepth: 1.1,
+    /** How fast the level climbs to its ratchet target (units/s). */
+    riseSpeed: 0.06,
+  },
+
   death: {
     /** Falling below this y kills the runner. */
     fallY: -6,
-    /** Collapse animation length before respawning (s). */
-    collapseTime: 0.8,
+    /** Seconds from death to respawn. The screen fades to dark over fadeOut (after a
+     *  short beat of the death pose), stays dark, then fades back in after the respawn. */
+    collapseTime: 1.0,
+    fadeOutStart: 0.18,
+    fadeOutEnd: 0.45,
+    fadeIn: 0.35,
   },
 
   camera: {
@@ -139,6 +154,8 @@ export const TUNING = {
     lookAheadLag: 1.6,
     /** Vertical dead zone: small hops don't move the camera. */
     deadZoneY: 0.5,
+    /** How fast distance/height ease to a new camera zone (1/s). */
+    zoneLag: 1.1,
     /** Faint idle sway (units) and its speed. */
     sway: 0.035,
     swaySpeed: 0.35,

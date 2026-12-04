@@ -33,7 +33,8 @@ export class MachineSystem {
     this.states = defs.map((def) => {
       const phase = phaseAt(def, x);
       const u = progressAt(def, x);
-      return { def, u, phase, prevU: u, prevPhase: phase, bodies: machineBodies(def, phase, crushHeight) };
+      const bodies = def.inert ? { solids: [], hazards: [] } : machineBodies(def, phase, crushHeight);
+      return { def, u, phase, prevU: u, prevPhase: phase, bodies };
     });
     this.snap(x);
   }
@@ -48,7 +49,7 @@ export class MachineSystem {
       s.u = progressAt(s.def, x);
       s.phase = phaseAt(s.def, x);
       const before = s.bodies;
-      s.bodies = machineBodies(s.def, s.phase, this.crushHeight);
+      s.bodies = s.def.inert ? { solids: [], hazards: [] } : machineBodies(s.def, s.phase, this.crushHeight);
       s.bodies.solids.forEach((b, i) => {
         const p = before.solids[i]!;
         this.movers.push({ ...b, dx: b.x0 - p.x0, dy: b.top - p.top, machine: s.def.id });
