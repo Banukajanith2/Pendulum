@@ -1,5 +1,5 @@
 import { TUNING, type Tuning } from '../config/tuning';
-import type { Checkpoint, Interactable, Ladder, LevelData, Solid } from '../data/level';
+import type { Checkpoint, Interactable, Ladder, LevelData, MovingSolid, Rect, Solid } from '../data/level';
 import { INTERACTIONS } from '../interact/defs';
 
 /** The subset of input the controller reads. The real Input class satisfies it. */
@@ -63,7 +63,20 @@ export class RunnerController {
   /** Called when an interaction finishes (one-shot done, or a held one released). */
   onInteractEnd: ((i: Interaction) => void) | null = null;
   deathTime = 0;
+  /** What killed the runner last ('fall', 'crush', 'debug'), for dev readouts. */
+  deathCause = '';
+  /** On a crush: the underside of what crushed the runner (for the squash). */
+  crushTop = Infinity;
   checkpoint: Checkpoint;
+  /**
+   * Everything the runner collides with this step: the level's static solids plus the
+   * machines' moving parts (see `applyMachines`).
+   */
+  private colliders: readonly Solid[];
+  /** The moving part the runner rode this step (null when not riding), and its velocity. */
+  riding: string | null = null;
+  platformVy = 0;
+  private lastDt = 1 / 60;
 
   /** Gravity and jump speed derived from the tuned height and time to apex. */
   readonly gravity: number;
@@ -76,6 +89,7 @@ export class RunnerController {
     this.gravity = (2 * height) / (timeToApex * timeToApex);
     this.jumpSpeed = (2 * height) / timeToApex;
     this.checkpoint = level.spawn;
+    this.colliders = level.solids;
     this.respawn();
   }
 
@@ -95,20 +109,88 @@ export class RunnerController {
     this.interaction = null;
     this.landTime = 99;
     this.deathTime = 0;
+    this.riding = null;
+    this.platformVy = 0;
+    this.crushTop = Infinity;
   }
 
   /** Kills the runner (falls, crushes, debug). */
-  die(): void {
+  die(cause = 'debug'): void {
     if (this.mode === 'dead') return;
     this.mode = 'dead';
+    this.deathCause = cause;
     this.deathTime = 0;
     this.vx = 0;
     this.vy = 0;
+    this.riding = null;
+    this.platformVy = 0;
+  }
+
+  private crush(top: number): void {
+    this.die('crush');
+    this.crushTop = top;
+  }
+
+  /**
+   * Call once per fixed step, right after `update()` and after the machines were posed
+   * from the runner's new x. `movers` are the machines' solid parts with their motion
+   * since the last step; `hazards` are lethal zones.
+   *  1. Carry: standing on a part where it was, the runner moves with it.
+   *  2. The parts become colliders for the next step.
+   *  3. Overlapping a hazard kills (crush).
+   *  4. A part that moved into the runner pushes it out; with no room to go, it crushes.
+   */
+  applyMachines(movers: readonly MovingSolid[], hazards: readonly Rect[]): void {
+    const hw = this.t.body.halfWidth;
+    this.riding = null;
+    this.platformVy = 0;
+    if (this.mode === 'ground' || this.mode === 'interact') {
+      for (const m of movers) {
+        const prevTop = m.top - m.dy;
+        const onIt =
+          Math.abs(this.y - prevTop) < this.t.machines.carryTolerance &&
+          this.x + hw > m.x0 - m.dx + EPS &&
+          this.x - hw < m.x1 - m.dx - EPS;
+        if (!onIt) continue;
+        this.x += m.dx;
+        this.y = m.top;
+        this.riding = m.machine;
+        this.platformVy = m.dy / this.lastDt;
+        break;
+      }
+    }
+    this.colliders = movers.length ? [...this.level.solids, ...movers] : this.level.solids;
+    if (this.mode === 'dead') return;
+
+    for (const h of hazards) {
+      if (this.overlaps(h, this.x, this.y)) return this.crush(h.top);
+    }
+    for (const m of movers) {
+      if (m.oneWay || !this.overlaps(m, this.x, this.y)) continue;
+      // Push out the shortest way, then check there was room.
+      const up = m.top - this.y;
+      const down = this.y + this.t.body.height - m.bottom;
+      const left = this.x + hw - m.x0;
+      const right = m.x1 - (this.x - hw);
+      const least = Math.min(up, down, left, right);
+      if (least === up) {
+        this.y = m.top;
+        if (this.vy < 0) this.vy = 0;
+      } else if (least === down) {
+        this.y = m.bottom - this.t.body.height;
+        if (this.vy > 0) this.vy = 0;
+      } else if (least === left) this.x = m.x0 - hw;
+      else this.x = m.x1 + hw;
+      for (const s of this.colliders) {
+        if (s !== m && !s.oneWay && this.overlaps(s, this.x, this.y)) return this.crush(m.bottom);
+      }
+    }
   }
 
   update(dt: number, input: ControlInput): void {
     this.prevX = this.x;
     this.prevY = this.y;
+    this.lastDt = dt;
     this.landTime += dt;
 
     if (this.mode === 'dead') {
@@ -188,7 +270,7 @@ export class RunnerController {
     // Coyote time and buffered jumps.
     this.coyote = wasGrounded ? this.t.jump.coyoteTime : Math.max(0, this.coyote - dt);
     if (this.buffer > 0 && this.coyote > 0) {
-      this.vy = this.jumpSpeed;
+      this.vy = this.jumpSpeed + Math.max(0, this.platformVy) * this.t.machines.jumpInherit;
       this.mode = 'air';
       this.coyote = 0;
       this.buffer = 0;
@@ -216,7 +298,7 @@ export class RunnerController {
     }
 
     if (this.mode === 'ground') this.updateCheckpoint();
-    if (this.y < this.t.death.fallY) this.die();
+    if (this.y < this.t.death.fallY) this.die('fall');
   }
 
   /** The furthest checkpoint passed while standing or climbing at about its height. */
@@ -320,7 +402,7 @@ export class RunnerController {
     return null;
   }
 
-  private overlaps(s: Solid, x: number, y: number): boolean {
+  private overlaps(s: Rect, x: number, y: number): boolean {
     const hw = this.t.body.halfWidth;
     return x + hw > s.x0 + EPS && x - hw < s.x1 - EPS && y + this.t.body.height > s.bottom + EPS && y < s.top - EPS;
   }
@@ -340,7 +422,7 @@ export class RunnerController {
     if (d === 0) return;
     this.x += d;
     const hw = this.t.body.halfWidth;
-    for (const s of this.level.solids) {
+    for (const s of this.colliders) {
       if (s.oneWay || !this.overlaps(s, this.x, this.y)) continue;
       this.x = d > 0 ? s.x0 - hw : s.x1 + hw;
       this.vx = 0;
@@ -352,7 +434,7 @@ export class RunnerController {
     const fromY = this.y;
     this.y += d;
     let landed = false;
-    for (const s of this.level.solids) {
+    for (const s of this.colliders) {
       if (!this.overlaps(s, this.x, this.y)) continue;
       if (s.oneWay) {
         // Only from above: falling, and the feet were at or above the top before the step.
@@ -377,7 +459,7 @@ export class RunnerController {
   /** Is there ground right under the feet (for walking off nothing vs standing still)? */
   private supportBelow(): boolean {
     const hw = this.t.body.halfWidth;
-    return this.level.solids.some(
+    return this.colliders.some(
       (s) => this.x + hw > s.x0 + EPS && this.x - hw < s.x1 - EPS && Math.abs(this.y - s.top) < 0.02,
     );
   }

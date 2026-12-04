@@ -4,17 +4,18 @@ import { GameLoop } from './core/loop';
 import { bindResize, createRenderer } from './core/renderer';
 import { installPendulumFog } from './render/fog';
 import { PostFX } from './render/postfx';
-import { CorridorScene } from './scene/corridor';
+import { createCorridor } from './scene/corridor';
 import { GalleryScene } from './scene/gallery';
 import { LookTestScene } from './scene/lookTest';
+import { createMachineRoom } from './scene/machineRoom';
 import type { GameScene } from './scene/types';
 import { ViewerScene } from './scene/viewer';
 
 installPendulumFog(); // before any material compiles
 
 // Dev URL params (used by `npm run shot`):
-//   ?scene=corridor|look|gallery|viewer   which scene starts (default: corridor)
-//   ?x=<n>        corridor: runner start x; look/gallery: camera start x
+//   ?scene=corridor|machines|look|gallery|viewer   which scene starts (default: corridor)
+//   ?x=<n>        corridor/machines: runner start x; look/gallery: camera start x
 //   ?dist=<n>     look test: camera distance (close-ups)
 //   ?layout=grid|sides|poses   viewer layout
 const params = new URLSearchParams(location.search);
@@ -27,7 +28,8 @@ const layout = params.get('layout');
 const renderer = createRenderer();
 const input = new Input();
 const scenes = {
-  corridor: new CorridorScene(input, initial === 'corridor' && xParam !== null ? startX : undefined),
+  corridor: createCorridor(input, initial === 'corridor' && xParam !== null ? startX : undefined),
+  machines: createMachineRoom(input, initial === 'machines' && xParam !== null ? startX : undefined),
   look: new LookTestScene(input, initial === 'look' ? startX : 0, camDist),
   gallery: new GalleryScene(input, initial === 'gallery' ? startX : 0),
   viewer: new ViewerScene(layout === 'sides' || layout === 'poses' ? layout : 'grid'),
@@ -37,12 +39,14 @@ active.setActive?.(true);
 
 const post = new PostFX(renderer);
 const debug = new DebugOverlay(renderer);
+debug.info = () => active.debugInfo?.() ?? '';
+debug.onToggle = (on) => Object.values(scenes).forEach((s: GameScene) => s.setDebug?.(on));
 
 bindResize(renderer, Object.values(scenes).map((s) => s.camera), (w, h, pr) => post.setSize(w, h, pr));
 
-// Dev tools: G kit gallery, V character viewer, L look test. Pressing the same key again
-// returns to the playable corridor.
-const toggles: Record<string, GameScene> = { KeyG: scenes.gallery, KeyV: scenes.viewer, KeyL: scenes.look };
+// Dev tools: G kit gallery, V character viewer, L look test, M machine room. Pressing the
+// same key again returns to the playable corridor.
+const toggles: Record<string, GameScene> = { KeyG: scenes.gallery, KeyV: scenes.viewer, KeyL: scenes.look, KeyM: scenes.machines };
 window.addEventListener('keydown', (e) => {
   const target = toggles[e.code];
   if (!target || e.repeat) return;
@@ -69,5 +73,5 @@ loop.start();
 // Dev hook for scripted screenshots (scripts in the scratchpad drive the game with real
 // key presses and read state). Only in dev builds.
 if (import.meta.env.DEV) {
-  (window as unknown as { pendulum: unknown }).pendulum = { corridor: scenes.corridor, loop };
+  (window as unknown as { pendulum: unknown }).pendulum = { corridor: scenes.corridor, machines: scenes.machines, loop };
 }

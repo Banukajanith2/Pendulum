@@ -18,6 +18,8 @@ export interface AnimInput {
   landTime: number;
   climbDistance: number;
   deathTime: number;
+  /** Dead from a crush: pinned under the part instead of slumping forward. */
+  crushed?: boolean;
   /** While interacting (mode 'interact'): which animation, and its clip time (s). */
   interact?: { type: InteractType; t: number } | null;
 }
@@ -361,6 +363,21 @@ export class RunnerAnimator {
 
   private deathPose(s: AnimInput): Pose {
     const p = idlePose();
+    if (s.crushed) {
+      // Pinned: the knees buckle and the head tucks under the weight, no fall (the scene
+      // squashes the figure to fit under what came down).
+      const k = clamp01(s.deathTime / 0.08);
+      p.kneeFront = -0.3 * k;
+      p.kneeBack = -0.35 * k;
+      p.legFront = 0.15 * k;
+      p.legBack = 0.1 * k;
+      p.bodyY = -0.02 * k;
+      p.torso = -0.2 * k;
+      p.head = -0.35 * k;
+      p.armFront = lerp(RUNNER_IDLE.armFront, 0.1, k);
+      p.lampHang = 1 - k;
+      return p;
+    }
     // Knees give way to a kneel, then the body slumps forward over them. Kept above the
     // floor: the body tips from the knees, not through the deck.
     const k = clamp01(s.deathTime / 0.3);

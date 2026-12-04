@@ -104,6 +104,19 @@ export const TUNING = {
     },
   },
 
+  /** Position-driven machines (curves and ranges are level data, in src/data/). */
+  machines: {
+    /** A moving part's underside closer than body height + this to the floor crushes. */
+    crushMargin: 0.02,
+    /** The feet within this of a moving part's top ride it. */
+    carryTolerance: 0.03,
+    /** Jumping off a rising platform adds this share of its upward speed. */
+    jumpInherit: 1,
+    /** Crushed: the runner squashes to fit under the part (its standing height, s to squash). */
+    crushVisualHeight: 1.32,
+    crushSquashTime: 0.07,
+  },
+
   death: {
     /** Falling below this y kills the runner. */
     fallY: -6,

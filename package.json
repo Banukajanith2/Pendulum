@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "shot": "node scripts/shot.mjs",
     "test": "node --import ./scripts/test-register.mjs --test \"tests/**/*.test.ts\"",
-    "play": "node scripts/play-corridor.mjs"
+    "play": "node scripts/play-corridor.mjs",
+    "play:machines": "node scripts/play-machines.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

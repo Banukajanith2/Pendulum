@@ -11,6 +11,10 @@ export class DebugOverlay {
   private windowStart = performance.now();
   private fps = 0;
   private frameMs = 0;
+  /** Extra lines appended below the stats (the active scene's debug info). */
+  info: (() => string) | null = null;
+  /** Called when F3 toggles the overlay. */
+  onToggle: ((visible: boolean) => void) | null = null;
 
   constructor(private readonly renderer: WebGLRenderer) {
     this.el = document.createElement('div');
@@ -56,6 +60,10 @@ export class DebugOverlay {
       `triangles  ${triangles}\n` +
       `geo / tex  ${geometries} / ${textures}\n` +
       `px ratio   ${this.renderer.getPixelRatio()}`;
+    const extra = this.info?.();
+    if (extra) this.el.textContent += `
+
+${extra}`;
   }
 
   dispose(): void {
@@ -68,5 +76,6 @@ export class DebugOverlay {
     e.preventDefault(); // F3 is "find" in most browsers
     this.visible = !this.visible;
     this.el.style.display = this.visible ? 'block' : 'none';
+    this.onToggle?.(this.visible);
   };
 }

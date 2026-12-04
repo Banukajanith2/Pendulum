@@ -4,16 +4,33 @@
  * y is up. Kept import-free so tests can use it.
  */
 
-/** A solid axis-aligned rectangle. `top` is the walkable surface. */
-export interface Solid {
+import type { MachineDef } from './machine';
+
+/** An axis-aligned rectangle on the gameplay plane. */
+export interface Rect {
   x0: number;
   x1: number;
   bottom: number;
   top: number;
+}
+
+/** A solid axis-aligned rectangle. `top` is the walkable surface. */
+export interface Solid extends Rect {
   /** One-way: only blocks from above (ledges a ladder passes through). */
   oneWay?: boolean;
-  /** How the scene draws it. */
-  look?: 'catwalk' | 'block' | 'wall';
+  /**
+   * How the scene draws it: 'catwalk' stands on columns, 'gantry' hangs from rods above
+   * (keeps the space under it clear), 'block' is a machine housing, 'wall' a bulkhead.
+   */
+  look?: 'catwalk' | 'gantry' | 'block' | 'wall';
+}
+
+/** A machine's solid part this fixed step, with how far it moved since the last one. */
+export interface MovingSolid extends Solid {
+  dx: number;
+  dy: number;
+  /** The machine it belongs to (for debug readouts). */
+  machine: string;
 }
 
 export interface Ladder {
@@ -50,4 +67,6 @@ export interface LevelData {
   ladders: Ladder[];
   interactables: Interactable[];
   checkpoints: Checkpoint[];
+  /** Position-driven machines (see src/machines/). */
+  machines?: MachineDef[];
 }
