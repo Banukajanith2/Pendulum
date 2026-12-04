@@ -155,12 +155,27 @@ function intakeDecor({ scene, material, seed }: DecorContext): (t: number, view:
   const L = S.lamp;
   near.box(0.1, 1.9, 0.1, PALETTE.dark, { x: L.x, y: L.y + 0.95, z: -0.55 });
   near.box(0.5, 0.06, 0.06, PALETTE.dark, { x: L.x + 0.22, y: L.y + 1.86, z: -0.55 });
-  near.box(0.02, 0.18, 0.02, PALETTE.light, { x: L.x + 0.45, y: L.y + 1.76, z: -0.55 });
-  near.box(0.16, 0.22, 0.16, PALETTE.dark, { x: L.x + 0.45, y: L.y + 1.56, z: -0.55 });
+  // A hanging lantern: rod from the arm, cap, four thin corner posts around the bulb, base.
+  const lx = L.x + 0.45;
+  const lz = -0.45;
+  near.box(0.015, 0.2, 0.015, PALETTE.light, { x: lx, y: L.y + 1.76, z: -0.5 });
+  near.box(0.15, 0.035, 0.15, PALETTE.dark, { x: lx, y: L.y + 1.645, z: lz });
+  near.box(0.07, 0.03, 0.07, PALETTE.dark, { x: lx, y: L.y + 1.675, z: lz });
+  near.box(0.13, 0.03, 0.13, PALETTE.dark, { x: lx, y: L.y + 1.4, z: lz });
+  for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    near.box(0.014, 0.23, 0.014, PALETTE.dark, { x: lx + dx * 0.058, y: L.y + 1.52, z: lz + dz * 0.058 });
+  }
   // The spillway lever beside it: a housing with a long handle, a bracket for a hand.
   near.box(0.4, 0.9, 0.4, PALETTE.dark, { x: L.x + 1.3, y: L.y + 0.45, z: -0.6 });
-  near.box(0.07, 0.9, 0.07, PALETTE.light, { x: L.x + 1.3, y: L.y + 1.3, z: -0.6, rz: 0.35 });
-  near.box(0.2, 0.06, 0.12, PALETTE.light, { x: L.x + 1.15, y: L.y + 1.72, z: -0.6, rz: 0.35 });
+  // The handle pivots at the top centre of the housing, leaning back toward the lamp.
+  const pivotX = L.x + 1.3;
+  const pivotY = L.y + 0.9;
+  const lean = 0.35;
+  const len = 0.9;
+  const along = (d: number): { x: number; y: number } => ({ x: pivotX - Math.sin(lean) * d, y: pivotY + Math.cos(lean) * d });
+  near.cylinder(0.07, 0.07, 0.46, 10, PALETTE.mid, { x: pivotX, y: pivotY, z: -0.6, rx: HALF_PI });
+  near.box(0.07, len, 0.07, PALETTE.light, { ...along(len / 2), z: -0.6, rz: lean });
+  near.box(0.24, 0.06, 0.12, PALETTE.light, { ...along(len), z: -0.6, rz: lean });
   near.box(5, 12, 0.5, wallTone, { x: 118, y: 9, z: -2.4 }, { bottom: 0.5 });
   near.box(6, 1.4, 5, PALETTE.black, { x: 116.5, y: 13.2, z: 0 });
   for (const [x, z, w] of [
@@ -191,7 +206,7 @@ function intakeDecor({ scene, material, seed }: DecorContext): (t: number, view:
 
   // Lamps (glow only): the first lit lamp at the spillway lever.
   const glow = new Group();
-  lampGlow(glow, L.x + 0.45, L.y + 1.52, -0.42);
+  lampGlow(glow, L.x + 0.45, L.y + 1.52, -0.45);
   scene.add(glow);
 
   // Light shafts from cracks high above the gallery and the chamber.
