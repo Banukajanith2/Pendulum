@@ -1,5 +1,8 @@
+import { Quaternion, Vector3 } from 'three';
 import { TUNING, type Tuning } from '../config/tuning';
 import { RUNNER_IDLE, RUNNER_LOOK } from '../config/runner';
+import type { InteractType } from '../data/level';
+import { INTERACTIONS } from '../interact/defs';
 import type { Mode } from './controller';
 import type { RunnerModel } from './model';
 
@@ -15,41 +18,50 @@ export interface AnimInput {
   landTime: number;
   climbDistance: number;
   deathTime: number;
-  /**
-   * While holding a lever: the handle's grip point relative to the feet, in the runner's
-   * facing frame (dx > 0 is in front, whichever way the runner faces). The arms aim at it.
-   */
-  grip?: { dx: number; dy: number } | null;
+  /** While interacting (mode 'interact'): which animation, and its clip time (s). */
+  interact?: { type: InteractType; t: number } | null;
 }
 
 /** Body measurements the arm aiming needs (match runner/model.ts). */
 const RIG = { hipY: 0.42, shoulderX: 0.01, shoulderY: 0.84, armReach: 0.46 };
 
-/**
- * Arm joint angle (about z, relative to the torso) that points a straight arm from the
- * shoulder at the target (dx, dy measured from the feet in the facing frame), given the
- * torso lean and whole-body tilt. Rz(θ) turns the hanging arm (0, −1) to (sin θ, −cos θ).
- */
-export function aimArm(dx: number, dy: number, torso: number, bodyTilt: number, bodyY = 0): number {
-  // Shoulder position: the hip, plus the torso-local shoulder offset rotated by the lean.
+function shoulderAt(torso: number, bodyTilt: number, bodyY: number): { sx: number; sy: number } {
+  // The hip, plus the torso-local shoulder offset rotated by the lean.
   const lean = torso + bodyTilt;
   const ox = RIG.shoulderX;
   const oy = RIG.shoulderY - RIG.hipY;
-  const sx = ox * Math.cos(lean) - oy * Math.sin(lean);
-  const sy = RIG.hipY + bodyY + ox * Math.sin(lean) + oy * Math.cos(lean);
-  const world = Math.atan2(dx - sx, -(dy - sy));
-  return world - lean;
+  return {
+    sx: ox * Math.cos(lean) - oy * Math.sin(lean),
+    sy: RIG.hipY + bodyY + ox * Math.sin(lean) + oy * Math.cos(lean),
+  };
 }
 
-/** Where a straight arm at `angle` (relative to the torso) puts the hand, from the feet. */
-export function handPosition(angle: number, torso: number, bodyTilt: number, bodyY = 0): { x: number; y: number } {
-  const lean = torso + bodyTilt;
-  const ox = RIG.shoulderX;
-  const oy = RIG.shoulderY - RIG.hipY;
-  const sx = ox * Math.cos(lean) - oy * Math.sin(lean);
-  const sy = RIG.hipY + bodyY + ox * Math.sin(lean) + oy * Math.cos(lean);
-  const w = angle + lean;
-  return { x: sx + Math.sin(w) * RIG.armReach, y: sy - Math.cos(w) * RIG.armReach };
+/** A straight arm's aim: in-plane angle (about z, relative to the torso) and how far it
+ *  angles back into the scene (radians) so a closer target is met without an elbow. */
+export interface ArmAim {
+  angle: number;
+  out: number;
+}
+
+/**
+ * Aims a straight arm from the shoulder at a target (dx, dy from the feet, facing frame).
+ * Rz(θ) turns the hanging arm (0, −1) to (sin θ, −cos θ). If the target is nearer than the
+ * arm's reach, the arm also angles back into the scene (objects stand slightly behind the
+ * runner's plane) so that, seen from the camera, the hand lands exactly on the target.
+ */
+export function aimArm(dx: number, dy: number, torso: number, bodyTilt: number, bodyY = 0): ArmAim {
+  const { sx, sy } = shoulderAt(torso, bodyTilt, bodyY);
+  const world = Math.atan2(dx - sx, -(dy - sy));
+  const d = Math.hypot(dx - sx, dy - sy);
+  return { angle: world - torso - bodyTilt, out: d < RIG.armReach ? Math.acos(d / RIG.armReach) : 0 };
+}
+
+/** Where an arm aimed like this puts the hand, as seen from the camera (from the feet). */
+export function handPosition(aim: ArmAim, torso: number, bodyTilt: number, bodyY = 0): { x: number; y: number } {
+  const { sx, sy } = shoulderAt(torso, bodyTilt, bodyY);
+  const w = aim.angle + torso + bodyTilt;
+  const r = RIG.armReach * Math.cos(aim.out);
+  return { x: sx + Math.sin(w) * r, y: sy - Math.cos(w) * r };
 }
 
 /** Joint angles (radians, about z) and body offsets for one frame. */
@@ -60,6 +72,9 @@ interface Pose {
   head: number;
   armFront: number;
   armBack: number;
+  /** How far each arm angles back into the scene (reaching an object behind the plane). */
+  armFrontOut: number;
+  armBackOut: number;
   legFront: number;
   legBack: number;
   kneeFront: number;
@@ -75,6 +90,8 @@ const KEYS: (keyof Pose)[] = [
   'head',
   'armFront',
   'armBack',
+  'armFrontOut',
+  'armBackOut',
   'legFront',
   'legBack',
   'kneeFront',
@@ -83,6 +100,19 @@ const KEYS: (keyof Pose)[] = [
 ];
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+const DOWN = new Vector3(0, -1, 0);
+const Z_AXIS = new Vector3(0, 0, 1);
+const _dir = new Vector3();
+const _q1 = new Quaternion();
+const _q2 = new Quaternion();
+
+/** Points an arm (hanging along −y) at in-plane angle θ, angled back into the scene by ψ. */
+function setArm(q: Quaternion, angle: number, out: number): void {
+  const c = Math.cos(out);
+  _dir.set(Math.sin(angle) * c, -Math.cos(angle) * c, -Math.sin(out));
+  q.setFromUnitVectors(DOWN, _dir);
+}
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
 function idlePose(): Pose {
@@ -93,6 +123,8 @@ function idlePose(): Pose {
     head: RUNNER_IDLE.headTilt,
     armFront: RUNNER_IDLE.armFront,
     armBack: RUNNER_IDLE.armBack,
+    armFrontOut: 0,
+    armBackOut: 0,
     legFront: RUNNER_IDLE.legFront,
     legBack: RUNNER_IDLE.legBack,
     kneeFront: -0.05,
@@ -103,7 +135,7 @@ function idlePose(): Pose {
 
 /**
  * Procedural animation for the runner: no keyframes, every pose is a function of the
- * controller's state (speed, vertical velocity, landing, climbing, lever, death) plus a few
+ * controller's state (speed, vertical velocity, landing, climbing, interactions, death) plus a few
  * phases. Joints ease toward each target pose, so transitions blend on their own. The
  * lantern is a damped pendulum kicked by the runner's acceleration.
  */
@@ -181,16 +213,20 @@ export class RunnerAnimator {
     m.body.rotation.z = p.bodyTilt;
     m.torso.rotation.z = p.torso;
     m.head.rotation.z = p.head;
-    m.armFront.rotation.z = p.armFront;
-    m.armBack.rotation.z = p.armBack;
+    setArm(m.armFront.quaternion, p.armFront, p.armFrontOut);
+    setArm(m.armBack.quaternion, p.armBack, p.armBackOut);
     m.legFront.rotation.z = p.legFront;
     m.legBack.rotation.z = p.legBack;
     m.kneeFront.rotation.z = p.kneeFront;
     m.kneeBack.rotation.z = p.kneeBack;
     m.setFacingBlend(lerp(this.prevFace, this.face, alpha), lerp(this.prevTurn, this.turn, alpha));
-    // Keep the lantern hanging plumb (unless limp), then add its swing.
+    // Keep the lantern hanging plumb (unless limp), then add its swing: undo the arm's
+    // rotation and the body's lean, then turn by the pendulum angle.
     const swing = lerp(this.prevLampAngle, this.lampAngle, alpha);
-    m.lamp.rotation.z = (-(p.bodyTilt + p.torso + p.armFront) + swing) * p.lampHang;
+    _q1.copy(m.armFront.quaternion).invert();
+    _q2.setFromAxisAngle(Z_AXIS, swing - p.bodyTilt - p.torso);
+    _q1.multiply(_q2);
+    m.lamp.quaternion.identity().slerp(_q1, p.lampHang);
   }
 
   /** Interpolated animation time (seconds), for anything that wants to sync with it. */
@@ -206,8 +242,8 @@ export class RunnerAnimator {
         return this.airPose(s);
       case 'climb':
         return this.climbPose(s);
-      case 'lever':
-        return this.leverPose(s);
+      case 'interact':
+        return this.interactPose(s);
       case 'dead':
         return this.deathPose(s);
       default:
@@ -294,25 +330,31 @@ export class RunnerAnimator {
     return p;
   }
 
-  private leverPose(s: AnimInput): Pose {
+  /**
+   * The object's own authored animation (src/interact/defs.ts), in the facing frame. The
+   * arms aim at the hand targets it gives (handle, rim, crank), so the hands stay on the
+   * object as it moves.
+   */
+  private interactPose(s: AnimInput): Pose {
     const p = idlePose();
-    // Leaning back against the handle, feet braced, both hands on its grip. The arms aim
-    // at the handle's actual grip point, so they meet it from either side as it moves.
-    const pull = 0.04 * Math.sin(this.time * 2.2);
-    p.torso = 0.2 + pull;
-    p.head = 0.05;
-    p.legFront = 0.38;
-    p.kneeFront = -0.12;
-    p.legBack = -0.3;
-    p.kneeBack = -0.25;
-    p.bodyY = -0.03;
-    if (s.grip) {
-      const angle = aimArm(s.grip.dx, s.grip.dy, p.torso, p.bodyTilt, p.bodyY);
-      p.armFront = angle;
-      p.armBack = angle + 0.06;
+    if (!s.interact) return p;
+    const q = INTERACTIONS[s.interact.type].pose(s.interact.t);
+    p.torso = q.torso;
+    p.head = q.head;
+    p.bodyY = q.bodyY;
+    p.legFront = q.legFront;
+    p.legBack = q.legBack;
+    p.kneeFront = q.kneeFront;
+    p.kneeBack = q.kneeBack;
+    const front = aimArm(q.front.dx, q.front.dy, p.torso, p.bodyTilt, p.bodyY);
+    p.armFront = front.angle;
+    p.armFrontOut = front.out;
+    if (q.back) {
+      const back = aimArm(q.back.dx, q.back.dy, p.torso, p.bodyTilt, p.bodyY);
+      p.armBack = back.angle;
+      p.armBackOut = back.out;
     } else {
-      p.armFront = 1.55;
-      p.armBack = 1.65;
+      p.armBack = -0.1;
     }
     return p;
   }

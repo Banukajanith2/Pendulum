@@ -1,5 +1,6 @@
 import { TUNING, type Tuning } from '../config/tuning';
-import type { Checkpoint, Ladder, LevelData, Lever, Solid } from '../data/level';
+import type { Checkpoint, Interactable, Ladder, LevelData, Solid } from '../data/level';
+import { INTERACTIONS } from '../interact/defs';
 
 /** The subset of input the controller reads. The real Input class satisfies it. */
 export type ControlAction = 'left' | 'right' | 'up' | 'down' | 'jump' | 'run' | 'interact';
@@ -8,7 +9,15 @@ export interface ControlInput {
   pressed(a: ControlAction): boolean;
 }
 
-export type Mode = 'ground' | 'air' | 'climb' | 'lever' | 'dead';
+export type Mode = 'ground' | 'air' | 'climb' | 'interact' | 'dead';
+
+/** An interaction in progress: walking to the anchor, then playing the object's animation. */
+export interface Interaction {
+  obj: Interactable;
+  phase: 'approach' | 'act';
+  /** Clip time (s) since the animation started. */
+  t: number;
+}
 
 const EPS = 1e-4;
 
@@ -50,7 +59,9 @@ export class RunnerController {
   /** Total distance climbed (drives the climb cycle). */
   climbDistance = 0;
   ladder: Ladder | null = null;
-  lever: Lever | null = null;
+  interaction: Interaction | null = null;
+  /** Called when an interaction finishes (one-shot done, or a held one released). */
+  onInteractEnd: ((i: Interaction) => void) | null = null;
   deathTime = 0;
   checkpoint: Checkpoint;
 
@@ -69,7 +80,7 @@ export class RunnerController {
   }
 
   get grounded(): boolean {
-    return this.mode === 'ground' || this.mode === 'lever';
+    return this.mode === 'ground' || this.mode === 'interact';
   }
 
   respawn(): void {
@@ -80,7 +91,8 @@ export class RunnerController {
     this.facing = 1;
     this.coyote = this.buffer = 0;
     this.jumpButton = null;
-    this.ladder = this.lever = null;
+    this.ladder = null;
+    this.interaction = null;
     this.landTime = 99;
     this.deathTime = 0;
   }
@@ -116,8 +128,8 @@ export class RunnerController {
       this.buffer = Math.max(0, this.buffer - dt);
     }
 
-    if (this.mode === 'lever') {
-      this.updateLever(input, axis);
+    if (this.mode === 'interact') {
+      this.updateInteract(dt, input, axis);
       return;
     }
     if (this.mode === 'climb') {
@@ -138,16 +150,17 @@ export class RunnerController {
       }
     }
 
-    // Grab a lever.
+    // E near an object: walk to its anchor, then play its animation.
     if (input.pressed('interact') && this.grounded) {
-      const lever = this.level.levers.find(
-        (l) => Math.abs(l.x - this.x) < this.t.lever.grabRange && Math.abs(l.y - this.y) < 0.1,
-      );
-      if (lever) {
-        this.mode = 'lever';
-        this.lever = lever;
-        this.facing = lever.x >= this.x ? 1 : -1;
-        this.vx = 0;
+      let best: Interactable | null = null;
+      for (const o of this.level.interactables) {
+        if (Math.abs(o.y - this.y) > 0.1 || Math.abs(o.x - this.x) > this.t.interact.range) continue;
+        if (!best || Math.abs(o.x - this.x) < Math.abs(best.x - this.x)) best = o;
+      }
+      if (best) {
+        this.mode = 'interact';
+        this.interaction = { obj: best, phase: 'approach', t: 0 };
+        this.vy = 0;
         return;
       }
     }
@@ -252,17 +265,50 @@ export class RunnerController {
     this.landTime = 99;
   }
 
-  private updateLever(input: ControlInput, axis: number): void {
-    const lever = this.lever!;
-    // Step into the grip position beside the handle, so the hands meet it.
-    const gripX = lever.x - this.facing * this.t.lever.gripDistance;
-    this.x += (gripX - this.x) * (1 - Math.exp(-12 / 60));
-    // Release by pressing interact again, jumping, or walking away from the lever.
-    const away = axis !== 0 && Math.sign(axis) !== Math.sign(lever.x - this.x || this.facing);
-    if (input.pressed('interact') || this.buffer > 0 || away) {
-      this.mode = 'ground';
-      this.lever = null;
+  /** Where the runner stands to use an object: its `side`, at the type's stand-off. */
+  static anchorX(o: Interactable): number {
+    return o.x - o.side * INTERACTIONS[o.type].standOff;
+  }
+
+  private updateInteract(dt: number, input: ControlInput, axis: number): void {
+    const i = this.interaction!;
+    const def = INTERACTIONS[i.obj.type];
+    if (i.phase === 'approach') {
+      // Walk (through the object if needed) to the anchor, then face the object.
+      const anchor = RunnerController.anchorX(i.obj);
+      const step = this.t.interact.approachSpeed * dt;
+      const d = anchor - this.x;
+      if (input.pressed('interact') || this.buffer > 0) return this.endInteract(false);
+      if (Math.abs(d) <= step) {
+        this.x = anchor;
+        this.vx = 0;
+        this.facing = i.obj.side;
+        i.phase = 'act';
+        i.t = 0;
+      } else {
+        this.facing = d > 0 ? 1 : -1;
+        this.vx = this.facing * this.t.interact.approachSpeed;
+        this.x += this.facing * step;
+      }
+      return;
     }
+    this.vx = 0;
+    i.t += dt;
+    if (def.hold) {
+      // Held: release with E, a jump, or by walking away from the object.
+      const away = axis !== 0 && axis !== i.obj.side;
+      if (input.pressed('interact') || this.buffer > 0 || away) this.endInteract(true);
+    } else if (i.t >= def.duration) {
+      this.endInteract(true);
+    }
+  }
+
+  private endInteract(completed: boolean): void {
+    const i = this.interaction;
+    this.mode = 'ground';
+    this.interaction = null;
+    this.buffer = 0;
+    if (i && completed) this.onInteractEnd?.(i);
   }
 
   // ------------------------------------------------------------------ collision

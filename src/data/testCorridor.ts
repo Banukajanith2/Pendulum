@@ -2,7 +2,7 @@ import type { LevelData } from './level';
 
 /**
  * Step 4 test corridor: floor, a walkable gap, a step up, a gap that needs a run-up,
- * a ladder to a one-way ledge, and a lever. Walls at both ends.
+ * a ladder to a one-way ledge, a crank, a valve and a lever. Walls at both ends.
  *
  *   spawn                 step         run gap           ladder → ledge, lever
  *   ▭▭▭▭▭▭▭▭▭▭▭  gap ▭▭▭▭▭▭█████        ▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭
@@ -23,7 +23,12 @@ export const TEST_CORRIDOR: LevelData = {
     { x0: 30, x1: 31.5, bottom: -10, top: 8, look: 'wall' },
   ],
   ladders: [{ x: 24, y0: 0.4, y1: 4.0 }],
-  levers: [{ x: 28.4, y: 4.0 }],
+  interactables: [
+    // Used from the left and from the right, to show the anchor walk.
+    { id: 'crank-1', type: 'crank', x: 11.6, y: 0, side: 1 },
+    { id: 'valve-1', type: 'valve', x: 21.6, y: 0.4, side: -1 },
+    { id: 'lever-1', type: 'lever', x: 28.4, y: 4.0, side: 1 },
+  ],
   checkpoints: [
     { x: 0, y: 0 },
     { x: 20, y: 0.4 },

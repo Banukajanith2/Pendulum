@@ -23,10 +23,20 @@ export interface Ladder {
   y1: number;
 }
 
-export interface Lever {
+export type InteractType = 'lever' | 'valve' | 'crank';
+
+/**
+ * Something the runner operates with E. Each type has one authored animation, played
+ * from one side: `side` is the direction the runner faces while using it (+1 = the
+ * runner stands to its left, facing right).
+ */
+export interface Interactable {
+  id: string;
+  type: InteractType;
   x: number;
-  /** Floor height the lever stands on. */
+  /** Floor height it stands on. */
   y: number;
+  side: 1 | -1;
 }
 
 export interface Checkpoint {
@@ -38,6 +48,6 @@ export interface LevelData {
   spawn: Checkpoint;
   solids: Solid[];
   ladders: Ladder[];
-  levers: Lever[];
+  interactables: Interactable[];
   checkpoints: Checkpoint[];
 }

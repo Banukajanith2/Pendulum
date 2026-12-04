@@ -14,9 +14,10 @@ import { LIGHTS } from '../config/look';
 import { PALETTE } from '../config/palette';
 import { TUNING } from '../config/tuning';
 import type { Input } from '../core/input';
-import type { LevelData, Solid } from '../data/level';
+import type { Interactable, LevelData, Solid } from '../data/level';
 import { TEST_CORRIDOR } from '../data/testCorridor';
-import { GeoBuilder, catwalk, gear, girder, ladder, pipeRun, truss } from '../kit';
+import { GeoBuilder, catwalk, gear, girder, ladder, pipeRun, truss, valveWheel } from '../kit';
+import { INTERACTIONS } from '../interact/defs';
 import { createBackdrop } from '../render/backdrop';
 import { createLightShaft } from '../render/glow';
 import { RunnerAnimator } from '../runner/animator';
@@ -28,16 +29,14 @@ import type { GameScene } from './types';
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
 const HALF_PI = Math.PI / 2;
 
-/** Lever handle geometry and pull (see TUNING.lever). */
-const LEVER = TUNING.lever;
 
 /**
  * Step 4 test corridor: the playable runner in a short level of platforms, gaps, a step,
- * a ladder to a one-way ledge and a lever. Visuals are built from the same level data
+ * a ladder to a one-way ledge, a crank, a valve and a lever. Visuals are built from the same level data
  * the controller collides against.
  *
  * Keys: A/D move, Shift run, Space jump, W/S climb (W also jumps away from ladders),
- * E grab or release the lever, K (dev) kill the runner to test death and respawn.
+ * E use the nearest object (lever, valve, crank), K (dev) kill the runner.
  */
 export class CorridorScene implements GameScene {
   readonly scene = new Scene();
@@ -52,8 +51,17 @@ export class CorridorScene implements GameScene {
   private readonly backdrop = createBackdrop(this.camera);
   private readonly shaft: Mesh;
   private readonly bigGear: Mesh;
-  /** Lever handles: current tilt (fixed step) and the previous one for interpolation. */
-  private readonly leverHandles: { group: Group; x: number; y: number; angle: number; prev: number }[] = [];
+  /**
+   * Interactable objects: the moving part(s) and the animated value (fixed step), its
+   * previous value for interpolation, and `base` (where a one-shot left it).
+   */
+  private readonly objects: {
+    obj: Interactable;
+    parts: { group: Group; scale: number }[];
+    value: number;
+    prev: number;
+    base: number;
+  }[] = [];
   private readonly lampPos = new Vector3();
   private readonly lampBase: number;
   private seed = 4000;
@@ -88,7 +96,7 @@ export class CorridorScene implements GameScene {
     };
     addBand(this.buildPlayfield());
     addBand(this.buildBackground());
-    this.buildLevers(world);
+    this.buildInteractables(world);
 
     this.bigGear = new Mesh(gear({ seed: 61, radius: 12, teeth: 36, thickness: 2, spokes: 6, tone: PALETTE.mid }), world);
     this.bigGear.position.set(18, 7, -42);
@@ -104,6 +112,12 @@ export class CorridorScene implements GameScene {
     this.lampBase = this.runner.lampLight?.intensity ?? 0;
     this.scene.add(this.runner.root);
     this.animator = new RunnerAnimator(this.runner);
+    // One-shots leave the object where they finished (a turned valve stays turned).
+    this.controller.onInteractEnd = (i) => {
+      const o = this.objects.find((x) => x.obj === i.obj);
+      const def = INTERACTIONS[i.obj.type];
+      if (o && !def.hold) o.base += def.value(def.duration);
+    };
 
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyK' && !e.repeat) this.killRequested = true;
@@ -123,24 +137,20 @@ export class CorridorScene implements GameScene {
     c.update(dt, this.input);
     if (wasDead && c.mode !== 'dead') this.snapCamera(); // respawned
 
-    // Lever handles: upright at rest; held, they tilt toward whoever holds them.
-    let grip: { dx: number; dy: number } | null = null;
-    for (const h of this.leverHandles) {
-      h.prev = h.angle;
-      const held = c.mode === 'lever' && c.lever?.x === h.x;
-      // Rz(θ) tips the top toward −x for θ > 0: the runner on the left faces +1.
-      const target = held ? LEVER.pull * c.facing : 0;
-      h.angle += (target - h.angle) * (1 - Math.exp(-LEVER.pullSpeed * dt));
-      if (held) {
-        const gx = h.x - Math.sin(h.angle) * LEVER.gripHeight;
-        const gy = h.y + LEVER.pivotY + Math.cos(h.angle) * LEVER.gripHeight;
-        grip = { dx: (gx - c.x) * c.facing, dy: gy - c.y };
-      }
+    // Objects: follow their animation while used; held ones relax when let go.
+    const act = c.interaction?.phase === 'act' ? c.interaction : null;
+    for (const o of this.objects) {
+      o.prev = o.value;
+      const def = INTERACTIONS[o.obj.type];
+      if (act && act.obj === o.obj) o.value = o.base + def.value(act.t);
+      else if (def.hold) o.value += (o.base - o.value) * (1 - Math.exp(-6 * dt));
+      else o.value = o.base;
     }
 
     this.animator.update(dt, {
-      grip,
-      mode: c.mode,
+      // Walking to an object's anchor uses the normal walk.
+      mode: c.mode === 'interact' && !act ? 'ground' : c.mode,
+      interact: act ? { type: act.obj.type, t: act.t } : null,
       vx: c.vx,
       vy: c.vy,
       dx: c.x - c.prevX,
@@ -168,7 +178,11 @@ export class CorridorScene implements GameScene {
     this.camera.lookAt(cx + swayX * 0.5, cy - C.lookDown, 0);
     this.camera.updateMatrixWorld();
 
-    for (const h of this.leverHandles) h.group.rotation.z = h.prev + (h.angle - h.prev) * alpha;
+    // Facing-frame rotation v shows mirrored for objects used from the right (side −1).
+    for (const o of this.objects) {
+      const v = o.prev + (o.value - o.prev) * alpha;
+      for (const part of o.parts) part.group.rotation.z = v * part.scale * o.obj.side;
+    }
 
     this.bigGear.rotation.z = t * 0.03;
     this.backdrop.setTime(t);
@@ -306,23 +320,57 @@ export class CorridorScene implements GameScene {
     return b;
   }
 
-  private buildLevers(material: MeshLambertMaterial): void {
-    for (const l of this.level.levers) {
+  /** Static base + moving parts for each interactable, from its type's tuning. */
+  private buildInteractables(material: MeshLambertMaterial): void {
+    const I = TUNING.interact;
+    for (const o of this.level.interactables) {
       const base = new GeoBuilder();
-      base.box(0.3, 0.5, 0.3, PALETTE.dark, { x: l.x, y: l.y + 0.25, z: -0.3 });
-      base.box(0.4, 0.06, 0.4, PALETTE.mid, { x: l.x, y: l.y + 0.03, z: -0.3 });
-      const baseMesh = new Mesh(base.build(), material);
-      this.scene.add(baseMesh);
-      // The handle pivots at the top of the base.
-      const handle = new GeoBuilder();
-      handle.box(0.06, LEVER.gripHeight, 0.06, PALETTE.light, { y: LEVER.gripHeight / 2 });
-      // Grip as a crossbar along z, so it reads the same from either side.
-      handle.box(0.07, 0.07, 0.24, PALETTE.light, { y: LEVER.gripHeight, z: 0 });
-      const group = new Group();
-      group.position.set(l.x, l.y + LEVER.pivotY, -0.3);
-      group.add(new Mesh(handle.build(), material));
-      this.scene.add(group);
-      this.leverHandles.push({ group, x: l.x, y: l.y, angle: 0, prev: 0 });
+      const parts: { group: Group; scale: number }[] = [];
+      // A moving part pivoting at (px, py, pz) in world space, mirrored for side −1 so its
+      // geometry (built for a runner on the left) faces whoever uses it.
+      const part = (b: GeoBuilder, px: number, py: number, pz: number, scale = 1): void => {
+        const g = new Group();
+        g.position.set(px, py, pz);
+        g.scale.x = o.side;
+        g.add(new Mesh(b.build(), material));
+        this.scene.add(g);
+        parts.push({ group: g, scale });
+      };
+      const { x, y } = o;
+
+      if (o.type === 'lever') {
+        base.box(0.3, I.lever.pivotY, 0.3, PALETTE.dark, { x, y: y + I.lever.pivotY / 2, z: -0.3 });
+        base.box(0.4, 0.06, 0.4, PALETTE.mid, { x, y: y + 0.03, z: -0.3 });
+        const h = new GeoBuilder();
+        h.box(0.06, I.lever.gripHeight, 0.06, PALETTE.light, { y: I.lever.gripHeight / 2 });
+        h.box(0.07, 0.07, 0.24, PALETTE.light, { y: I.lever.gripHeight });
+        part(h, x, y + I.lever.pivotY, -0.3);
+      } else if (o.type === 'valve') {
+        // Supply pipe up from the deck into a wall pipe; the wheel faces the camera.
+        const cy = y + I.valve.centerY;
+        base.addColored(pipeRun({ seed: this.nextSeed(), points: [V(x, y - 0.3, -0.55), V(x, cy, -0.55), V(x, cy, -1.6)], radius: 0.12, tone: PALETTE.dark, flangeEvery: 0.6, segments: 8 }));
+        const w = new GeoBuilder();
+        w.addColored(valveWheel({ seed: this.nextSeed(), radius: I.valve.radius, tone: PALETTE.light, tag: false, spokes: 4 }));
+        part(w, x, cy, -0.12);
+      } else {
+        // Gearbox with a crank on its face, driving a gear mounted behind it.
+        const ay = y + I.crank.axleY;
+        base.box(0.32, ay - y + 0.18, 0.34, PALETTE.dark, { x, y: (ay + 0.18 + y) / 2, z: -0.3 });
+        base.box(0.4, 0.05, 0.42, PALETTE.mid, { x, y: ay + 0.2, z: -0.3 });
+        base.cylinder(0.06, 0.06, 0.5, 8, PALETTE.mid, { x, y: ay, z: -0.3, rx: HALF_PI });
+        const arm = new GeoBuilder();
+        arm.box(I.crank.armLength + 0.05, 0.045, 0.04, PALETTE.light, { x: -I.crank.armLength / 2 });
+        arm.cylinder(0.025, 0.025, 0.14, 6, PALETTE.light, { x: -I.crank.armLength, z: 0.07, rx: HALF_PI });
+        part(arm, x, ay, -0.08);
+        const gearX = x + o.side * 0.05;
+        const gy = ay + 0.62;
+        base.box(0.12, gy - ay, 0.12, PALETTE.dark, { x: gearX, y: (ay + gy) / 2, z: -0.65 });
+        const gr = new GeoBuilder();
+        gr.addColored(gear({ seed: this.nextSeed(), radius: 0.45, tone: PALETTE.mid, thickness: 0.08, spokes: 5 }));
+        part(gr, gearX, gy, -0.6, -I.crank.gearRatio);
+      }
+      this.scene.add(new Mesh(base.build(), material));
+      this.objects.push({ obj: o, parts, value: 0, prev: 0, base: 0 });
     }
   }
 }

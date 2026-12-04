@@ -34,7 +34,9 @@ const POSES: { name: string; input: (t: number) => Partial<AnimInput> }[] = [
   { name: 'fall', input: () => ({ mode: 'air', vx: TUNING.move.walkSpeed, vy: -7 }) },
   { name: 'land', input: () => ({ landImpact: 1, landTime: 0.05 }) },
   { name: 'climb', input: (t) => ({ mode: 'climb', climbDistance: t * TUNING.ladder.climbSpeed }) },
-  { name: 'hold lever', input: () => ({ mode: 'lever' }) },
+  { name: 'lever', input: (t) => ({ mode: 'interact', interact: { type: 'lever', t } }) },
+  { name: 'valve', input: (t) => ({ mode: 'interact', interact: { type: 'valve', t: t % TUNING.interact.valve.duration } }) },
+  { name: 'crank', input: (t) => ({ mode: 'interact', interact: { type: 'crank', t: t % TUNING.interact.crank.duration } }) },
   { name: 'death', input: () => ({ mode: 'dead', deathTime: 0.7 }) },
   { name: 'walk left', input: () => ({ vx: -TUNING.move.walkSpeed, facing: -1 }) },
 ];
@@ -86,8 +88,8 @@ export class ViewerScene implements GameScene {
 
     if (layout === 'poses') {
       POSES.forEach((pose, i) => {
-        const row = Math.floor(i / 5);
-        const x = ((i % 5) - 2) * 1.85;
+        const row = Math.floor(i / 6);
+        const x = ((i % 6) - 2.5) * 1.55;
         const y = row === 0 ? 1.5 : -0.6;
         const r = createRunnerModel(shaded, { light: false });
         r.root.position.set(x, y, 0);

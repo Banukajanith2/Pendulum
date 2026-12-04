@@ -56,10 +56,19 @@ await moment("c.mode === 'climb' && c.y > 1.6", 'climb');
 await freezeWhen("c.mode === 'ground' && c.y > 3.9", 'top'); await k.up('KeyW'); await resume(); await page.waitForTimeout(400);
 await moment('true', 'ledge-top');
 
-await tp(27.9, 4.0); await page.waitForTimeout(300);
-await k.press('KeyE');
-await freezeWhen("c.mode === 'lever'", 'lever'); await resume(); await page.waitForTimeout(600);
-await moment('true', 'lever');
+// Interactions, each started from the WRONG side: the runner walks to the object's
+// anchor first, then plays its one authored animation.
+const use = async (x, y, name, midT) => {
+  await tp(x, y); await page.waitForTimeout(300);
+  await k.press('KeyE');
+  await moment("c.mode === 'interact' && c.interaction.phase === 'approach'", `${name}-approach`);
+  await moment(`c.mode === 'interact' && c.interaction.phase === 'act' && c.interaction.t > ${midT}`, `${name}-mid`);
+};
+await use(12.5, 0, 'crank', 1.0);           // crank at 11.6 is used from its left
+await freezeWhen("c.mode === 'ground'", 'crank done'); await resume();
+await use(20.9, 0.4, 'valve', 0.9);         // valve at 21.6 is used from its right
+await freezeWhen("c.mode === 'ground'", 'valve done'); await resume();
+await use(29.3, 4.0, 'lever', 0.8);         // lever at 28.4 is used from its left
 await k.press('KeyE');
 
 await tp(5, 0); await page.waitForTimeout(300);

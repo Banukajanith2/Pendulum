@@ -36,7 +36,7 @@ const LEVEL: LevelData = {
     { x0: 0, x1: 50, bottom: -6, top: -5 },
   ],
   ladders: [],
-  levers: [],
+  interactables: [],
   checkpoints: [],
 };
 
@@ -152,7 +152,7 @@ test('dying respawns at the furthest checkpoint passed', () => {
     spawn: { x: 0, y: 0 },
     solids: [{ x0: -10, x1: 30, bottom: -1, top: 0 }],
     ladders: [],
-    levers: [],
+    interactables: [],
     checkpoints: [
       { x: 0, y: 0 },
       { x: 5, y: 0 },
@@ -179,7 +179,7 @@ test('walking into a wall stops, and the runner never tunnels through a thin flo
       { x0: 2, x1: 3, bottom: 0, top: 3 },
     ],
     ladders: [],
-    levers: [],
+    interactables: [],
     checkpoints: [],
   };
   const c = new RunnerController(level);

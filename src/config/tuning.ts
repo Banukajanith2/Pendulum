@@ -62,18 +62,46 @@ export const TUNING = {
     hardFallSpeed: 9,
   },
 
-  lever: {
-    /** How close (x) the runner must be to grab a lever. */
-    grabRange: 0.6,
-    /** Where the runner stands while holding it: this far from the lever's base, chosen so
-     *  the pulled handle's grip sits at arm's reach. */
-    gripDistance: 0.6,
-    /** Handle: pivot height above the floor, pivot-to-grip length, how far it tilts toward
-     *  the runner when pulled (radians, from upright) and how fast (1/s). */
-    pivotY: 0.5,
-    gripHeight: 0.62,
-    pull: 0.45,
-    pullSpeed: 6,
+  /**
+   * Interactions (E). Each object type has ONE authored animation, used from ONE side:
+   * pressing E walks the runner to the object's anchor (its `side` in the level data, at
+   * `standOff` from it), faces it, and plays that animation. Distances are from the
+   * object's base; heights are above the floor.
+   */
+  interact: {
+    /** How close (x) the runner must be to start an interaction. */
+    range: 1.4,
+    /** Walking speed while stepping to the anchor. */
+    approachSpeed: 2.0,
+    lever: {
+      /** Held until released (E, jump, or walking away). */
+      standOff: 0.45,
+      pivotY: 0.5,
+      gripHeight: 0.62,
+      /** Pulled angle (toward the runner, radians) and time to pull it. */
+      pull: 0.45,
+      pullTime: 0.4,
+    },
+    valve: {
+      /** One-shot: both hands on the rim, a full turn with re-grips. */
+      standOff: 0.55,
+      centerY: 0.95,
+      radius: 0.26,
+      duration: 2.2,
+      turns: 1,
+      /** The hands ride the rim this far (radians) before letting go and re-gripping. */
+      regrip: 1.1,
+    },
+    crank: {
+      /** One-shot: one hand turns the crank handle in circles, driving a gear. */
+      standOff: 0.42,
+      axleY: 0.75,
+      armLength: 0.2,
+      duration: 2.4,
+      turns: 2,
+      /** Gear turns per crank turn (smaller than 1: the big gear turns slowly). */
+      gearRatio: 0.35,
+    },
   },
 
   death: {
