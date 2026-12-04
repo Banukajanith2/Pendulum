@@ -4,6 +4,7 @@ import { TUNING } from '../config/tuning';
 import type { Gate, Interactable, LevelData, Solid } from '../data/level';
 import { Rng } from '../core/rng';
 import { GeoBuilder, catwalk, gear, girder, ladder, mixHex, pipeRun, valveWheel } from '../kit';
+import { brassTag } from '../props/storyProps';
 
 /**
  * Visuals built from level data (the same data the controller collides against): solids,
@@ -141,37 +142,6 @@ export function buildGates(scene: Scene, material: MeshLambertMaterial, gates: r
     scene.add(group);
     return group;
   });
-}
-
-/**
- * A brass valve tag hanging on a short chain: the runner's name (a long row of stamped
- * marks) and a date (a short row). `wear` 0 = crisp, 1 = worn smooth.
- */
-export function brassTag(b: GeoBuilder, x: number, y: number, z: number, wear: number, seed: number): void {
-  const rng = new Rng(seed);
-  const tw = 0.17;
-  const th = 0.22;
-  const tilt = rng.range(-0.12, 0.12);
-  b.box(0.012, 0.08, 0.012, PALETTE.light, { x, y: y + th / 2 + 0.04, z });
-  const plate = mixHex(PALETTE.amber, PALETTE.light, wear * 0.25);
-  b.box(tw, th, 0.012, plate, { x, y, z, rz: tilt }, { bottom: 0.9 });
-  const groove = mixHex(PALETTE.black, plate, 0.3 + wear * 0.55);
-  const cos = Math.cos(tilt);
-  const sin = Math.sin(tilt);
-  for (const row of [
-    { y: 0.045, count: rng.int(4, 6), h: 0.03 },
-    { y: -0.04, count: 3, h: 0.022 },
-  ]) {
-    const widths = Array.from({ length: row.count }, () => rng.range(0.012, 0.022));
-    const total = widths.reduce((a, v) => a + v, 0) + 0.008 * (row.count - 1);
-    let lx = -total / 2;
-    for (const wd of widths) {
-      const px = lx + wd / 2;
-      lx += wd + 0.008;
-      if (rng.next() < wear * 0.5) continue;
-      b.box(wd, row.h, 0.006, groove, { x: x + px * cos - row.y * sin, y: y + px * sin + row.y * cos, z: z + 0.008, rz: tilt }, { bottom: 1, over: 1 });
-    }
-  }
 }
 
 /** An interactable's moving part: a group pivoting in world space, turned by `scale` × value. */

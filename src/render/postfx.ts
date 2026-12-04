@@ -6,6 +6,7 @@ import {
   Scene,
   ShaderMaterial,
   Vector2,
+  Vector3,
   WebGLRenderTarget,
   type Camera,
   type WebGLRenderer,
@@ -46,6 +47,8 @@ export class PostFX {
         uResolution: { value: new Vector2(1, 1) },
         uTime: { value: 0 },
         uFade: { value: 0 },
+        uExposure: { value: 1 },
+        uHole: { value: new Vector3(0.5, 0.5, 0) },
         uRamp: { value: ramp.colors },
         uRampLum: { value: ramp.lums },
       },
@@ -61,6 +64,8 @@ export class PostFX {
         uniform vec2 uResolution;
         uniform float uTime;
         uniform float uFade;
+        uniform float uExposure;
+        uniform vec3 uHole;
         uniform vec3 uRamp[6];
         uniform float uRampLum[6];
         varying vec2 vUv;
@@ -84,7 +89,7 @@ export class PostFX {
         }
 
         void main() {
-          vec3 lin = texture2D(tScene, vUv).rgb;
+          vec3 lin = texture2D(tScene, vUv).rgb * uExposure;
           // Soft roll-off for HDR highlights (the lamp) instead of a hard clip.
           vec3 over = max(lin - 0.8, 0.0);
           lin = lin - over + over / (1.0 + over * 1.5);
@@ -108,8 +113,15 @@ export class PostFX {
           float n = hash(floor(gl_FragCoord.xy) + fract(uTime * 7.13) * vec2(97.0, 61.0)) - 0.5;
           c += n * ${GRADE.grain.toFixed(3)} * (1.0 - 0.6 * l);
 
-          // Death: fade to dark (no text, no flash).
-          c *= 1.0 - uFade;
+          // Fade to dark (death, scene changes). A hole (x, y, radius in screen height)
+          // can keep a small spot of warm light open: the title's lamp igniting alone in
+          // the dark.
+          vec2 hq = vUv - uHole.xy;
+          hq.x *= uResolution.x / uResolution.y;
+          float open = uHole.z > 0.0 ? 1.0 - smoothstep(uHole.z * 0.25, uHole.z, length(hq)) : 0.0;
+          // Only warm light shows through the spot: the lamp and its glow, not the fog.
+          open *= smoothstep(0.0, 0.12, c.r - c.b);
+          c *= 1.0 - uFade * (1.0 - open);
           gl_FragColor = vec4(c, 1.0);
         }
       `,
@@ -126,10 +138,19 @@ export class PostFX {
     (this.material.uniforms.uResolution!.value as Vector2).set(width, height);
   }
 
-  /** `fade`: 0 = normal, 1 = black. */
-  render(scene: Scene, camera: Camera, time: number, fade = 0): void {
+  /** Brightness setting: −1 … 1 (0 = as authored). */
+  setBrightness(b: number): void {
+    this.material.uniforms.uExposure!.value = Math.pow(2, b * 0.7);
+  }
+
+  /**
+   * `fade`: 0 = normal, 1 = black. `hole`: a spot (x, y in 0..1 from the bottom left,
+   * radius in screen heights) that stays open through the fade.
+   */
+  render(scene: Scene, camera: Camera, time: number, fade = 0, hole: { x: number; y: number; r: number } | null = null): void {
     this.material.uniforms.uTime!.value = time;
     this.material.uniforms.uFade!.value = fade;
+    (this.material.uniforms.uHole!.value as Vector3).set(hole?.x ?? 0.5, hole?.y ?? 0.5, hole?.r ?? 0);
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(scene, camera);
     this.renderer.setRenderTarget(null);

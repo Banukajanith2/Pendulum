@@ -2,15 +2,19 @@ import { DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshLambertMateria
 import { LIGHTS } from '../config/look';
 import { PALETTE } from '../config/palette';
 import { TUNING } from '../config/tuning';
-import type { Input } from '../core/input';
+import type { Ambience, SoundEvent, Surface } from '../audio/events';
 import type { Interactable, LevelData } from '../data/level';
+import type { ZoneStory } from '../data/story';
+import { HintTracker } from '../game/hints';
+import { FarRunners } from '../props/farRunners';
+import { LampTrailView } from '../props/lampTrail';
 import { INTERACTIONS } from '../interact/defs';
 import { xForPhase } from '../machines/phase';
 import type { MachineSystem } from '../machines/system';
 import { createBackdrop } from '../render/backdrop';
 import { createFloodWater, type FloodWater } from '../render/floodWater';
 import { RunnerAnimator } from '../runner/animator';
-import type { RunnerController } from '../runner/controller';
+import type { ControlInput, RunnerController } from '../runner/controller';
 import { createRunnerMaterial, type RunnerMaterial } from '../runner/material';
 import { createRunnerModel, type RunnerModel } from '../runner/model';
 import { World } from '../world/world';
@@ -33,9 +37,24 @@ export interface DecorView {
 }
 export type Decor = (ctx: DecorContext) => ((t: number, view: DecorView) => void) | void;
 
+/**
+ * Menu mode: the world runs live (water, drips, shafts, far runners) with no input, the
+ * runner stands at (runnerX, runnerY) facing `facing`, and the camera holds a framing.
+ */
+export interface Cinematic {
+  camX: number;
+  camY: number;
+  distance: number;
+  runnerX: number;
+  runnerY: number;
+  facing: 1 | -1;
+}
+
 export interface PlaySceneOptions {
   level: LevelData;
+  story?: ZoneStory;
   decor?: Decor;
+  cinematic?: Cinematic;
   /** Dev: runner start x (standing on the ground there). */
   startX?: number;
   /** First seed for the procedural pieces (keeps a room's look stable). */
@@ -75,6 +94,23 @@ export class PlayScene implements GameScene {
   private readonly ambient: HemisphereLight;
   private readonly sun: DirectionalLight;
   private readonly decorUpdate: ((t: number, view: DecorView) => void) | null;
+  private readonly lampTrail: LampTrailView | null = null;
+  private readonly farRunners: FarRunners | null = null;
+  private readonly cinematic: Cinematic | null;
+  readonly hints: HintTracker;
+  /** Settings and the title sequence drive these. */
+  hintsEnabled = true;
+  swayScale = 1;
+  /** The runner's lantern, 0 (out) … 1 (lit): the opening ignites it. */
+  lampLevel = 1;
+  /** Sound events (footsteps by surface, ladders, drips, valves, gates, machines...). */
+  onSound: ((e: SoundEvent) => void) | null = null;
+  private stepDistance = 0;
+  private rungDistance = 0;
+  private machineSpeed = 0;
+  private wasActing = false;
+  private readonly gatesOpening = new Set<string>();
+  private readonly litLamps = new Set<string>();
   /**
    * Interactable objects: the moving part(s) and the animated value (fixed step), its
    * previous value for interpolation, and `base` (where a one-shot left it).
@@ -98,14 +134,21 @@ export class PlayScene implements GameScene {
   private wasInAir = false;
   private sinceRespawn = 99;
 
-  constructor(private readonly input: Input, opts: PlaySceneOptions) {
+  constructor(private readonly input: ControlInput, opts: PlaySceneOptions) {
     this.level = opts.level;
     this.seed = opts.seed ?? 4000;
     const seed = (): number => this.seed++;
     this.world = new World(this.level);
     this.controller = this.world.controller;
     this.machines = this.world.machines;
+    this.hints = new HintTracker(this.level.hints ?? []);
+    this.cinematic = opts.cinematic ?? null;
+    for (const id of this.world.lamps.lit()) this.litLamps.add(id);
     if (opts.startX !== undefined) this.teleport(opts.startX);
+    if (this.cinematic) {
+      this.teleport(this.cinematic.runnerX, this.cinematic.runnerY);
+      this.controller.facing = this.cinematic.facing;
+    }
 
     this.scene.fog = new Fog(PALETTE.fog, 1, 2); // enables the Pendulum fog chunks
     this.scene.add(this.backdrop.mesh);
@@ -129,8 +172,13 @@ export class PlayScene implements GameScene {
     if (this.world.water) {
       this.water = createFloodWater(this.world.water.level);
       this.scene.add(this.water.mesh);
-      if (this.level.drips?.length) this.drips = new Drips(this.scene, world, this.level.drips, this.water);
+      if (this.level.drips?.length) {
+        this.drips = new Drips(this.scene, world, this.level.drips, this.water);
+        this.drips.onDrip = (x) => this.onSound?.({ type: 'drip', x });
+      }
     }
+    if (this.world.lamps.slots.length) this.lampTrail = new LampTrailView(this.scene, world, this.world.lamps);
+    if (opts.story?.farRunners.length) this.farRunners = new FarRunners(this.scene, world, opts.story.farRunners);
 
     this.runnerMat = createRunnerMaterial();
     this.runner = createRunnerModel(this.runnerMat.material);
@@ -189,12 +237,18 @@ export class PlayScene implements GameScene {
     }
     const wasDead = c.mode === 'dead';
     const wasY = c.y;
+    const wasAir = c.mode === 'air';
+    const phases = this.machines.states.map((m) => m.phase);
     this.world.step(dt, this.input);
     if (wasDead && c.mode !== 'dead') {
       this.snapCamera(); // respawned, in the dark
       this.sinceRespawn = 0;
+      this.onSound?.({ type: 'respawn' });
     }
+    if (!wasDead && c.mode === 'dead') this.onSound?.({ type: 'death', cause: c.deathCause, x: c.x });
     this.updateRipples(dt, wasDead, wasY);
+    this.updateSounds(dt, wasAir, phases);
+    this.hints.update(c.x, c.y, (a) => this.input.pressed(a), dt, this.hintsEnabled && !this.cinematic);
 
     // Objects: follow their animation while used; held ones relax when let go.
     const act = c.interaction?.phase === 'act' ? c.interaction : null;
@@ -221,6 +275,122 @@ export class PlayScene implements GameScene {
       crushed: c.mode === 'dead' && c.deathCause === 'crush',
     });
     this.updateCamera(dt);
+  }
+
+  /** Which surface the feet are on: water (or deeper wading), metal decks, or stone. */
+  footSurface(): Surface {
+    const c = this.controller;
+    const level = this.world.water?.level;
+    if (level !== undefined && level - c.y > 0.02) return level - c.y > TUNING.water.wadeDepth ? 'wade' : 'water';
+    if (c.riding) return 'metal';
+    const hw = TUNING.body.halfWidth;
+    for (const s of this.level.solids) {
+      if (c.x + hw < s.x0 || c.x - hw > s.x1 || Math.abs(c.y - s.top) > 0.05) continue;
+      return s.look === 'stone' || s.look === 'wall' || s.look === undefined ? 'stone' : 'metal';
+    }
+    return 'stone';
+  }
+
+  /** Footsteps, rungs, landings, valves, gates, machines, lamps: events for the engine. */
+  private updateSounds(dt: number, wasAir: boolean, phases: number[]): void {
+    const c = this.controller;
+    const emit = this.onSound;
+    // Machines: how fast any real machine moves; a thud when one reaches an end stop.
+    let speed = 0;
+    this.machines.states.forEach((m, i) => {
+      if (m.def.inert) return;
+      const before = phases[i]!;
+      speed = Math.max(speed, Math.abs(m.phase - before) / dt);
+      const atEnd = (p: number): boolean => p <= 1e-6 || p >= 1 - 1e-6;
+      if (!atEnd(before) && atEnd(m.phase)) emit?.({ type: 'thud', x: (m.def.x0 + m.def.x1) / 2 });
+    });
+    this.machineSpeed += (speed - this.machineSpeed) * Math.min(1, dt * 10);
+    // Gates starting to open, lamps lighting.
+    for (const g of this.world.gates.states) {
+      if (g.opening && !this.gatesOpening.has(g.def.id)) {
+        this.gatesOpening.add(g.def.id);
+        if (g.t < 1) emit?.({ type: 'gate', duration: g.def.openTime, x: (g.def.x0 + g.def.x1) / 2 });
+      }
+    }
+    for (const id of this.world.lamps.lit()) {
+      if (this.litLamps.has(id)) continue;
+      this.litLamps.add(id);
+      const slot = this.world.lamps.slots.find((k) => k.id === id);
+      emit?.({ type: 'lamp', x: slot?.x ?? c.x });
+    }
+    if (!emit) return;
+    // Interactions: the object's sound as its animation starts.
+    const acting = c.interaction?.phase === 'act';
+    if (acting && !this.wasActing) {
+      const i = c.interaction!;
+      if (i.obj.type === 'lever') emit({ type: 'lever', x: i.obj.x });
+      else emit({ type: 'valve', duration: INTERACTIONS[i.obj.type].duration, x: i.obj.x });
+    }
+    this.wasActing = acting;
+    if (c.mode === 'dead') return;
+    if (wasAir && c.grounded) emit({ type: 'land', surface: this.footSurface(), impact: c.landImpact, x: c.x });
+    // Footsteps: one per half stride.
+    const moved = Math.abs(c.x - c.prevX);
+    if (c.grounded && moved > 1e-4) {
+      this.stepDistance += moved;
+      const run = Math.abs(c.vx) > TUNING.move.walkSpeed + 0.3;
+      const stride = (run ? TUNING.anim.runStride : TUNING.anim.walkStride) / 2;
+      if (this.stepDistance >= stride) {
+        this.stepDistance = 0;
+        emit({ type: 'step', surface: this.footSurface(), run, x: c.x });
+      }
+    }
+    // Ladders: a rung every 0.36 climbed.
+    if (c.mode === 'climb') {
+      this.rungDistance += Math.abs(c.y - c.prevY);
+      if (this.rungDistance >= 0.36) {
+        this.rungDistance = 0;
+        emit({ type: 'rung', x: c.x });
+      }
+    }
+  }
+
+  /** Continuous sound state, read every frame. */
+  ambience(): Ambience {
+    const c = this.controller;
+    const level = this.world.water?.level;
+    return {
+      x: this.camera.position.x,
+      enclosed: Math.min(1, Math.max(0, (13.5 - this.cam.distance) / 3)),
+      machine: this.machineSpeed,
+      depth: level === undefined ? 0 : Math.max(0, level - c.y),
+    };
+  }
+
+  /** Where a hint sits on screen (0..1, y down), or null when it isn't showing. */
+  hintScreen(id: string): { x: number; y: number; alpha: number } | null {
+    const h = this.hints.hints.find((k) => k.id === id);
+    const alpha = this.hints.alpha.get(id) ?? 0;
+    if (!h || alpha <= 0.001) return null;
+    const p = new Vector3(h.x, h.y + 1.95, 0).project(this.camera);
+    return { x: (p.x + 1) / 2, y: (1 - p.y) / 2, alpha };
+  }
+
+  /** The runner's lantern on screen (0..1 from the bottom left), for the title's spot. */
+  lampScreen(): { x: number; y: number } {
+    const p = this.lampPos.clone().project(this.camera);
+    return { x: (p.x + 1) / 2, y: (p.y + 1) / 2 };
+  }
+
+  /** Dev (F3): start the far runners now. */
+  startFarRunners(): void {
+    this.farRunners?.forceStart(this.time);
+  }
+
+  /** Frees GPU memory when the scene is thrown away (a new game, back to the menu). */
+  dispose(): void {
+    this.scene.traverse((o) => {
+      const m = o as Mesh;
+      m.geometry?.dispose();
+      const mat = m.material as unknown;
+      const list = Array.isArray(mat) ? mat : mat ? [mat] : [];
+      for (const x of list) (x as { dispose?: () => void }).dispose?.();
+    });
   }
 
   /** Rings on the water: steps while wading, a calm ring now and then, landings, splashes. */
@@ -284,8 +454,8 @@ export class PlayScene implements GameScene {
     const cy = this.prevCam.y + (this.cam.y - this.prevCam.y) * alpha;
     const dist = this.prevCam.distance + (this.cam.distance - this.prevCam.distance) * alpha;
     const C = TUNING.camera;
-    const swayX = Math.sin(t * C.swaySpeed * 0.63 + 1.3) * C.sway * 0.6;
-    const swayY = Math.sin(t * C.swaySpeed) * C.sway;
+    const swayX = Math.sin(t * C.swaySpeed * 0.63 + 1.3) * C.sway * 0.6 * this.swayScale;
+    const swayY = Math.sin(t * C.swaySpeed) * C.sway * this.swayScale;
     this.camera.position.set(cx + swayX, cy + swayY, dist);
     const light = this.prevCam.light + (this.cam.light - this.prevCam.light) * alpha;
     this.ambient.intensity = LIGHTS.ambient * light;
@@ -306,11 +476,15 @@ export class PlayScene implements GameScene {
       this.water.setReflect(0.03 + 0.4 * light ** 4); // a dark roof mirrors dark
       this.drips?.render(t, w.level, cx);
     }
-    this.decorUpdate?.(t, { runnerX: this.runner.root.position.x, runnerY: this.runner.root.position.y, furthestX: w?.furthest ?? c.x });
+    const furthestX = w?.furthest ?? c.x;
+    this.decorUpdate?.(t, { runnerX: this.runner.root.position.x, runnerY: this.runner.root.position.y, furthestX });
+    this.farRunners?.update(t, furthestX);
+    this.lampTrail?.render(t);
     this.backdrop.setTime(t);
     if (this.runner.lampLight) {
-      this.runner.lampLight.intensity = this.lampBase * (1 + 0.04 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1));
+      this.runner.lampLight.intensity = this.lampBase * this.lampLevel * (1 + 0.04 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1));
     }
+    this.runner.setLampGlow(this.lampLevel);
     this.runner.root.updateMatrixWorld(true);
     this.runnerMat.update(this.camera, this.runner.lampWorld(this.lampPos));
     this.water?.setLamp(this.lampPos.x, this.lampPos.y, this.lampPos.z);
@@ -330,6 +504,7 @@ export class PlayScene implements GameScene {
     const C = TUNING.camera;
     const c = this.controller;
     this.prevCam = { x: this.cam.x, y: this.cam.y, distance: this.cam.distance, light: this.cam.light };
+    if (this.cinematic) return;
     const zone = this.zoneFraming();
     const k = 1 - Math.exp(-C.zoneLag * dt);
     this.cam.distance += (zone.distance - this.cam.distance) * k;
@@ -359,6 +534,12 @@ export class PlayScene implements GameScene {
     this.snapCamera();
   }
 
+  /** After restoring a save: camera on the runner, and fade in like a respawn. */
+  afterRestore(): void {
+    this.snapCamera();
+    this.sinceRespawn = 0;
+  }
+
   /** Dev: the runner x that puts machine `id` at `phase` (for scripted screenshots). */
   xForPhase(id: string, phase: number): number {
     const s = this.machines.states.find((m) => m.def.id === id);
@@ -369,6 +550,12 @@ export class PlayScene implements GameScene {
   private snapCamera(): void {
     const c = this.controller;
     const zone = this.zoneFraming();
+    const k = this.cinematic;
+    if (k) {
+      this.cam = { x: k.camX, y: k.camY, lead: 0, anchorY: c.y, distance: k.distance, height: zone.height, light: zone.light };
+      this.prevCam = { x: k.camX, y: k.camY, distance: k.distance, light: zone.light };
+      return;
+    }
     this.cam = { x: c.x, y: c.y + zone.height, lead: 0, anchorY: c.y, distance: zone.distance, height: zone.height, light: zone.light };
     this.prevCam = { x: this.cam.x, y: this.cam.y, distance: zone.distance, light: zone.light };
   }

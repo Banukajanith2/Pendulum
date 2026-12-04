@@ -12,7 +12,8 @@
     "test": "node --import ./scripts/test-register.mjs --test \"tests/**/*.test.ts\"",
     "play": "node scripts/play-corridor.mjs",
     "play:machines": "node scripts/play-machines.mjs",
-    "play:intake": "node scripts/play-intake.mjs"
+    "play:intake": "node scripts/play-intake.mjs",
+    "play:game": "node scripts/play-game.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

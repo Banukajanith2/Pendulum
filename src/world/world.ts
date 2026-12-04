@@ -3,7 +3,19 @@ import type { LevelData } from '../data/level';
 import { MachineSystem } from '../machines/system';
 import { RunnerController, type ControlInput, type Interaction } from '../runner/controller';
 import { GateSystem } from './gates';
+import { LampTrail } from './story';
 import { WaterRatchet } from './water';
+
+/** What an autosave keeps of a level: enough to resume at the last checkpoint. */
+export interface WorldSnapshot {
+  checkpoint: { x: number; y: number };
+  furthestX: number;
+  water: number | null;
+  gates: string[];
+  lamps: string[];
+  playTime: number;
+  deaths: number;
+}
 
 /**
  * Everything in a level that simulates, stepped in one fixed order:
@@ -18,8 +30,14 @@ export class World {
   readonly machines: MachineSystem;
   readonly gates: GateSystem;
   readonly water: WaterRatchet | null;
+  readonly lamps: LampTrail;
   /** Forwarded from the controller after gates are handled. */
   onInteractEnd: ((i: Interaction) => void) | null = null;
+  /** Seconds of play (alive or dead, not paused: the game only steps while playing). */
+  time = 0;
+  deaths = 0;
+  /** The runner reached the zone's exit. */
+  finished = false;
 
   constructor(level: LevelData, tuning: Tuning = TUNING) {
     this.level = level;
@@ -28,8 +46,10 @@ export class World {
     this.gates = new GateSystem(level.gates ?? []);
     this.water = level.water ? new WaterRatchet(level.water, c.x) : null;
     c.waterY = this.water?.level ?? -Infinity;
+    this.lamps = new LampTrail(level.lamps ?? []);
     c.onInteractEnd = (i) => {
       if (i.obj.opens) this.gates.open(i.obj.opens);
+      if (i.obj.releases) this.lamps.light(i.obj.releases, this.time);
       this.onInteractEnd?.(i);
     };
     this.applyParts();
@@ -39,13 +59,63 @@ export class World {
     const c = this.controller;
     const wasDead = c.mode === 'dead';
     c.waterY = this.water?.level ?? -Infinity;
+    this.time += dt;
     c.update(dt, input);
+    if (!wasDead && c.mode === 'dead') this.deaths++;
     if (wasDead && c.mode !== 'dead') this.machines.snap(c.x); // respawned: nobody rides
     else this.machines.update(c.x);
     this.gates.update(dt);
     this.applyParts();
     if (c.mode !== 'dead') this.water?.update(c.x, dt, c.t.water.riseSpeed);
     else if (this.water) this.water.prevLevel = this.water.level;
+    const exit = this.level.exit;
+    if (exit && !this.finished && c.mode !== 'dead' && Math.abs(c.x - exit.x) < 0.6 && c.y >= exit.y) this.finished = true;
+  }
+
+  /** Back to the last checkpoint after a death (the death screen's Retry). */
+  retry(): void {
+    const c = this.controller;
+    c.respawn();
+    this.machines.snap(c.x);
+    this.applyParts();
+  }
+
+  snapshot(): WorldSnapshot {
+    const c = this.controller;
+    return {
+      checkpoint: { x: c.checkpoint.x, y: c.checkpoint.y },
+      furthestX: this.water?.furthest ?? c.x,
+      water: this.water?.level ?? null,
+      gates: this.gates.states.filter((g) => g.opening).map((g) => g.def.id),
+      lamps: this.lamps.lit(),
+      playTime: this.time,
+      deaths: this.deaths,
+    };
+  }
+
+  /** Resumes a save: standing at its checkpoint, with its water, gates and lamps. */
+  restore(s: WorldSnapshot): void {
+    const c = this.controller;
+    const cp = this.level.checkpoints.find((k) => Math.abs(k.x - s.checkpoint.x) < 1e-6 && Math.abs(k.y - s.checkpoint.y) < 1e-6);
+    c.checkpoint = cp ?? { ...s.checkpoint };
+    for (const id of s.gates) {
+      const g = this.gates.states.find((k) => k.def.id === id);
+      if (g) {
+        g.opening = true;
+        g.t = 1;
+      }
+    }
+    this.gates.update(0);
+    this.lamps.restore(s.lamps);
+    if (this.water) {
+      this.water.furthest = Math.max(this.water.furthest, s.furthestX);
+      if (s.water !== null) this.water.level = this.water.prevLevel = Math.max(this.water.level, s.water);
+    }
+    this.time = s.playTime;
+    this.deaths = s.deaths;
+    this.retry();
+    c.prevX = c.x;
+    c.prevY = c.y;
   }
 
   /** Dev/tests: stand the runner at x (on the highest ground there, or at y). */

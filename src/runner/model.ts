@@ -13,6 +13,7 @@ import {
   Vector2,
   Vector3,
   type Material,
+  type ShaderMaterial,
 } from 'three';
 import { PALETTE } from '../config/palette';
 import { RUNNER_IDLE as P, RUNNER_LOOK as L } from '../config/runner';
@@ -47,6 +48,8 @@ export interface RunnerModel {
   readonly lamp: Group;
   readonly lampLight: PointLight | null;
   lampWorld(out: Vector3): Vector3;
+  /** Lantern glow 0 (out, dark glass) … 1 (lit): glass and halo. The light is the scene's. */
+  setLampGlow(k: number): void;
   /** +1 faces right, −1 faces left. Keeps the 3/4 turn toward the camera. */
   setFacing(dir: 1 | -1): void;
   /**
@@ -319,8 +322,10 @@ export function createRunnerModel(material: Material, opts: RunnerOptions = {}):
   glass.position.y = -0.11;
   lamp.add(glass);
   let lampLight: PointLight | null = null;
+  let haloMat: ShaderMaterial | null = null;
   if (!silhouette) {
     const halo = createHalo(PALETTE.amber, 0.32, 0.8);
+    haloMat = halo.material as ShaderMaterial;
     halo.position.set(0, -0.11, 0.06);
     lamp.add(halo);
     if (opts.light ?? true) {
@@ -369,6 +374,11 @@ export function createRunnerModel(material: Material, opts: RunnerOptions = {}):
     lampLight,
     lampWorld(out) {
       return glass.getWorldPosition(out);
+    },
+    setLampGlow(k) {
+      const m = glass.material;
+      if (m instanceof MeshBasicMaterial) m.color.setHex(PALETTE.dark).lerp(new Color(PALETTE.amber).multiplyScalar(4), Math.min(1, Math.max(0, k)));
+      if (haloMat) haloMat.uniforms.uIntensity!.value = 0.8 * k;
     },
     setFacing(dir) {
       facing = dir;

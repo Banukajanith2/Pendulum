@@ -1,0 +1,364 @@
+import type { Ambience, SoundEvent, Surface } from './events';
+
+/**
+ * All sound is synthesized with the Web Audio API (no files): filtered noise and simple
+ * oscillators shaped by envelopes. Three beds run continuously (water, room tone, machine
+ * hum) and follow the scene's ambience; events (steps, drips, rungs, valves, gates...)
+ * are short one-shots, panned by their x and sent to a shared reverb and a tunnel echo
+ * whose level rises in enclosed spaces, so a drip in a tunnel rings and repeats.
+ *
+ * The context starts on the first user gesture (browser autoplay rules): call `start()`.
+ */
+export class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private sfx!: GainNode;
+  private reverbSend!: GainNode;
+  private echoSend!: GainNode;
+  private echoFeedback!: GainNode;
+  private noise!: AudioBuffer;
+  private waterBed!: GainNode;
+  private waterFilter!: BiquadFilterNode;
+  private roomBed!: GainNode;
+  private machineBed!: GainNode;
+  private machineOsc!: OscillatorNode;
+  private volume = 0.7;
+  private bedLevel = 1;
+  private listenerX = 0;
+
+  get started(): boolean {
+    return this.ctx !== null;
+  }
+
+  /** Creates the context and the beds. Safe to call more than once. */
+  start(): void {
+    if (this.ctx) {
+      void this.ctx.resume();
+      return;
+    }
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = (this.ctx = new Ctx());
+    this.master = ctx.createGain();
+    this.master.gain.value = this.volume;
+    this.master.connect(ctx.destination);
+    this.sfx = ctx.createGain();
+    this.sfx.connect(this.master);
+
+    // White noise, shared by every noise voice.
+    this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+    // Reverb: a generated decaying-noise impulse (a big wet stone room).
+    const reverb = ctx.createConvolver();
+    const len = Math.floor(ctx.sampleRate * 2.6);
+    const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+    reverb.buffer = ir;
+    this.reverbSend = ctx.createGain();
+    this.reverbSend.gain.value = 0.35;
+    const reverbOut = ctx.createGain();
+    reverbOut.gain.value = 0.55;
+    this.reverbSend.connect(reverb).connect(reverbOut).connect(this.master);
+
+    // Echo: a darkening feedback delay, up in tunnels.
+    const delay = ctx.createDelay(1);
+    delay.delayTime.value = 0.21;
+    const dark = ctx.createBiquadFilter();
+    dark.type = 'lowpass';
+    dark.frequency.value = 1800;
+    this.echoFeedback = ctx.createGain();
+    this.echoFeedback.gain.value = 0.3;
+    this.echoSend = ctx.createGain();
+    this.echoSend.gain.value = 0.2;
+    this.echoSend.connect(delay);
+    delay.connect(dark).connect(this.echoFeedback).connect(delay);
+    dark.connect(this.reverbSend);
+    dark.connect(this.master);
+
+    // Beds.
+    const water = this.loopNoise();
+    this.waterFilter = ctx.createBiquadFilter();
+    this.waterFilter.type = 'lowpass';
+    this.waterFilter.frequency.value = 520;
+    this.waterBed = ctx.createGain();
+    this.waterBed.gain.value = 0;
+    water.connect(this.waterFilter).connect(this.waterBed).connect(this.master);
+    // A slow swell on the water.
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.13;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 160;
+    lfo.connect(lfoGain).connect(this.waterFilter.frequency);
+    lfo.start();
+
+    this.roomBed = ctx.createGain();
+    this.roomBed.gain.value = 0;
+    const roomFilter = ctx.createBiquadFilter();
+    roomFilter.type = 'lowpass';
+    roomFilter.frequency.value = 160;
+    for (const f of [46, 69.3, 92.7]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f;
+      o.connect(roomFilter);
+      o.start();
+    }
+    roomFilter.connect(this.roomBed).connect(this.master);
+
+    this.machineBed = ctx.createGain();
+    this.machineBed.gain.value = 0;
+    this.machineOsc = ctx.createOscillator();
+    this.machineOsc.type = 'sawtooth';
+    this.machineOsc.frequency.value = 52;
+    const machineFilter = ctx.createBiquadFilter();
+    machineFilter.type = 'lowpass';
+    machineFilter.frequency.value = 260;
+    this.machineOsc.connect(machineFilter).connect(this.machineBed);
+    this.machineBed.connect(this.master);
+    this.machineBed.connect(this.reverbSend);
+    this.machineOsc.start();
+  }
+
+  setVolume(v: number): void {
+    this.volume = v;
+    if (this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05);
+  }
+
+  /** Overall level of the beds (the title sequence fades the water in). */
+  setBedLevel(k: number): void {
+    this.bedLevel = k;
+  }
+
+  /** Shapes the beds and the echo from the scene, every frame. */
+  setAmbience(a: Ambience): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    this.listenerX = a.x;
+    const tc = 0.25;
+    this.waterBed.gain.setTargetAtTime((0.07 + Math.min(0.08, a.depth * 0.12)) * this.bedLevel, t, tc);
+    this.roomBed.gain.setTargetAtTime((0.018 + 0.03 * a.enclosed) * this.bedLevel, t, tc);
+    this.echoSend.gain.setTargetAtTime(0.08 + 0.32 * a.enclosed, t, tc);
+    this.echoFeedback.gain.setTargetAtTime(0.18 + 0.27 * a.enclosed, t, tc);
+    this.reverbSend.gain.setTargetAtTime(0.28 + 0.2 * a.enclosed, t, tc);
+    const m = Math.min(1, a.machine);
+    this.machineBed.gain.setTargetAtTime(0.09 * m * this.bedLevel, t, 0.08);
+    this.machineOsc.frequency.setTargetAtTime(48 + 26 * m, t, 0.1);
+  }
+
+  /** One-shot sound for a scene event. */
+  play(e: SoundEvent): void {
+    if (!this.ctx) return;
+    const x = 'x' in e ? e.x : this.listenerX;
+    const dx = x - this.listenerX;
+    const pan = Math.max(-0.8, Math.min(0.8, dx / 9));
+    const near = 1 / (1 + Math.abs(dx) / 7);
+    switch (e.type) {
+      case 'step':
+        return this.step(e.surface, (e.run ? 1.3 : 1) * near, pan);
+      case 'land':
+        return this.step(e.surface, (1.4 + e.impact * 1.6) * near, pan, true);
+      case 'rung':
+        this.tone(880 + Math.random() * 60, 860, 'sine', 0.28, 0.05 * near, pan, 0.5);
+        this.tone(310, 240, 'triangle', 0.06, 0.07 * near, pan, 0.2);
+        return;
+      case 'splash':
+        this.noiseVoice(e.big ? 0.9 : 0.45, 'lowpass', 2600, 280, 0.7, (e.big ? 0.5 : 0.25) * near, pan, 0.01, 0.5);
+        return;
+      case 'drip': {
+        // A single bright plink with a long tail: most of it goes to the echo and reverb.
+        const f = 1300 + Math.random() * 500;
+        this.tone(f, f * 0.55, 'sine', 0.09, 0.09 * near, pan, 1.0, 0.004);
+        return;
+      }
+      case 'valve':
+        return this.valve(e.duration, near, pan);
+      case 'lever':
+        this.noiseVoice(0.16, 'lowpass', 500, 300, 1, 0.25 * near, pan, 0.003, 0.3);
+        this.tone(150, 110, 'triangle', 0.22, 0.12 * near, pan, 0.4);
+        return;
+      case 'gate':
+        return this.gate(e.duration, near, pan);
+      case 'thud':
+        this.tone(72, 38, 'sine', 0.55, 0.45 * near, pan, 0.6);
+        this.noiseVoice(0.25, 'lowpass', 300, 120, 0.8, 0.3 * near, pan, 0.003, 0.6);
+        return;
+      case 'lamp':
+        this.noiseVoice(0.7, 'lowpass', 900, 220, 0.7, 0.08, pan, 0.08, 0.3);
+        this.tone(220, 216, 'sine', 1.4, 0.025, pan, 0.6, 0.3);
+        return;
+      case 'death':
+        if (e.cause === 'drown') this.noiseVoice(1.0, 'lowpass', 2400, 200, 0.7, 0.5, pan, 0.01, 0.6);
+        else this.tone(80, 40, 'sine', 0.6, 0.4, pan, 0.6);
+        return;
+      case 'respawn':
+        this.tone(196, 196, 'sine', 1.2, 0.025, 0, 0.6, 0.4);
+        return;
+    }
+  }
+
+  /** Quiet menu ticks. */
+  ui(kind: 'move' | 'select' | 'back'): void {
+    if (!this.ctx) return;
+    if (kind === 'move') this.tone(660, 650, 'sine', 0.06, 0.025, 0, 0.3, 0.003);
+    else if (kind === 'select') this.tone(440, 660, 'sine', 0.16, 0.035, 0, 0.4, 0.005);
+    else this.tone(520, 380, 'sine', 0.14, 0.03, 0, 0.4, 0.005);
+  }
+
+  // ------------------------------------------------------------------ voices
+
+  private step(surface: Surface, k: number, pan: number, landing = false): void {
+    const len = landing ? 1.6 : 1;
+    switch (surface) {
+      case 'water':
+        this.noiseVoice(0.13 * len, 'bandpass', 1500 + Math.random() * 500, 700, 1.2, 0.16 * k, pan, 0.006, 0.25);
+        this.noiseVoice(0.1 * len, 'lowpass', 420, 300, 0.7, 0.1 * k, pan, 0.004, 0.2);
+        return;
+      case 'wade':
+        this.noiseVoice(0.38 * len, 'bandpass', 800 + Math.random() * 300, 380, 0.8, 0.26 * k, pan, 0.05, 0.3);
+        return;
+      case 'metal': {
+        const f = 380 + Math.random() * 120;
+        this.tone(f, f * 0.4, 'triangle', 0.09, 0.1 * k, pan, 0.3);
+        this.tone(1700 + Math.random() * 300, 1650, 'sine', 0.22, 0.012 * k, pan, 0.6);
+        this.noiseVoice(0.03, 'highpass', 3000, 3000, 0.7, 0.05 * k, pan, 0.001, 0.2);
+        return;
+      }
+      case 'stone':
+        this.noiseVoice(0.08 * len, 'lowpass', 280, 160, 0.9, 0.28 * k, pan, 0.002, 0.25);
+        this.noiseVoice(0.03, 'bandpass', 1300, 1300, 1, 0.035 * k, pan, 0.001, 0.2);
+        return;
+    }
+  }
+
+  private valve(duration: number, near: number, pan: number): void {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    // A rusty squeal that rises and falls with each pull of the wheel.
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(480, t);
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 6;
+    const vibGain = ctx.createGain();
+    vibGain.gain.value = 35;
+    vib.connect(vibGain).connect(o.frequency);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 950;
+    bp.Q.value = 7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    const pulls = Math.max(2, Math.round(duration / 0.55));
+    for (let i = 0; i < pulls; i++) {
+      const s = t + (i * duration) / pulls;
+      g.gain.linearRampToValueAtTime(0.028 * near, s + 0.12);
+      g.gain.linearRampToValueAtTime(0.004, s + (duration / pulls) * 0.9);
+      o.frequency.linearRampToValueAtTime(520 + (i % 2) * 70, s + 0.2);
+    }
+    g.gain.linearRampToValueAtTime(0, t + duration);
+    o.connect(bp).connect(g);
+    this.out(g, pan, 0.4);
+    o.start(t);
+    vib.start(t);
+    o.stop(t + duration + 0.1);
+    vib.stop(t + duration + 0.1);
+    this.noiseVoice(0.12, 'lowpass', 600, 400, 1, 0.15 * near, pan, 0.002, 0.3);
+  }
+
+  private gate(duration: number, near: number, pan: number): void {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    // Grinding steel: low noise and a rough low tone, swelling then settling, a clunk.
+    const src = this.loopNoise();
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 220;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.32 * near, t + 0.4);
+    g.gain.linearRampToValueAtTime(0.22 * near, t + duration * 0.8);
+    g.gain.linearRampToValueAtTime(0, t + duration);
+    src.connect(lp).connect(g);
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(38, t);
+    o.frequency.linearRampToValueAtTime(46, t + duration);
+    const og = ctx.createGain();
+    og.gain.value = 0.25;
+    o.connect(og).connect(lp);
+    this.out(g, pan, 0.5);
+    o.start(t);
+    o.stop(t + duration + 0.1);
+    src.stop(t + duration + 0.1);
+    const end = ctx.currentTime + duration;
+    this.tone(90, 50, 'sine', 0.4, 0.3 * near, pan, 0.6, 0.003, end);
+  }
+
+  private loopNoise(): AudioBufferSourceNode {
+    const src = this.ctx!.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    src.loopStart = Math.random();
+    src.start();
+    return src;
+  }
+
+  /** A filtered noise burst whose filter sweeps from f0 to f1. */
+  private noiseVoice(dur: number, type: BiquadFilterType, f0: number, f1: number, q: number, gain: number, pan: number, attack: number, send: number): void {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g);
+    this.out(g, pan, send);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + dur + 0.05);
+  }
+
+  /** An oscillator gliding f0 → f1 with a fast attack and exponential decay. */
+  private tone(f0: number, f1: number, type: OscillatorType, dur: number, gain: number, pan: number, send: number, attack = 0.002, at?: number): void {
+    const ctx = this.ctx!;
+    const t = at ?? ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    this.out(g, pan, send);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** Routes a voice: panned to the mix, and sent to the echo and the reverb. */
+  private out(node: AudioNode, pan: number, send: number): void {
+    const ctx = this.ctx!;
+    const p = ctx.createStereoPanner();
+    p.pan.value = pan;
+    node.connect(p).connect(this.sfx);
+    if (send > 0) {
+      const s = ctx.createGain();
+      s.gain.value = send;
+      node.connect(s);
+      s.connect(this.echoSend);
+      s.connect(this.reverbSend);
+    }
+  }
+}

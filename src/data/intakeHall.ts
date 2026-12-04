@@ -1,4 +1,5 @@
 import type { LevelData } from './level';
+import type { ZoneStory } from './story';
 import type { PressDef } from './machine';
 
 /**
@@ -81,6 +82,17 @@ export const INTAKE_HALL: LevelData = {
     { x: 80, y: 2.6 },
   ],
   machines: [INTAKE_PRESS],
+  name: 'The Intake Hall',
+  // The first lamp: already lit at its spillway lever when the player gets there.
+  lamps: [{ id: 'lamp-1', x: 115.65, y: 5.12, z: -0.45, litAtStart: true, near: true }],
+  exit: { x: 118.6, y: 9 },
+  hints: [
+    { id: 'move', x: 2.4, y: 0, range: 2.6, keys: ['A', 'D'], label: 'Move', action: 'right' },
+    { id: 'jump', x: 4.7, y: 0, range: 1.3, keys: ['Space'], label: 'Jump', action: 'jump' },
+    { id: 'use', x: 27.8, y: 0, range: 1.7, keys: ['E'], label: 'Use', action: 'interact' },
+    { id: 'climb', x: 42.4, y: 0, range: 1.0, keys: ['W'], label: 'Climb', action: 'up' },
+    { id: 'run', x: 106.5, y: 3.6, range: 3.0, keys: ['Shift'], label: 'Run', action: 'run' },
+  ],
   water: {
     keys: [
       [0, 0.15],
@@ -109,22 +121,20 @@ export const INTAKE_HALL: LevelData = {
 };
 
 /**
- * Story props (no collision): the things the player reads without words.
- * The station clock is stopped at THE minute, the same in every zone: 4:52.
+ * Story props for zone 1 (no collision). Tags are crisp and tallies plentiful down here;
+ * both thin out higher up. The clock shows the stopped minute (STOPPED_CLOCK).
  */
-export const INTAKE_STORY = {
-  clock: { x: 9.2, y: 2.05, hour: 4, minute: 52 },
-  /** Chalk tallies of shifts survived: [x, y, marks]. Plenty down here. */
+export const INTAKE_STORY: ZoneStory = {
+  tagWear: 0,
+  tallyDensity: 1,
+  clock: { x: 9.2, y: 2.05, z: -2.08 },
   tallies: [
-    [3.0, 1.0, 17],
-    [14.4, 1.2, 23],
-    [24.6, 0.9, 12],
-    [74.6, 1.1, 9],
-  ] as const,
-  /** A far runner with a lamp crosses a distant gantry once the player gets this far. */
-  farRunner: { trigger: 44, x0: 38, x1: 70, y: 9.8, z: -26, duration: 16 },
-  /** The first amber lamp, already lit, hanging at a spillway lever on the last ledge. */
-  lamp: { x: 115.2, y: 3.6 },
-  /** Near-black foreground pillars that frame the screen as the camera passes. */
-  foreground: [23.5, 52, 75.5, 99] as const,
+    { x: 3.0, y: 1.0, z: -2.06, base: 17 },
+    { x: 14.4, y: 1.2, z: -2.06, base: 23 },
+    { x: 24.6, y: 0.9, z: -2.06, base: 12 },
+    { x: 74.6, y: 1.1, z: -2.7, base: 9 },
+  ],
+  // A far runner with a lamp crosses a distant gantry to its spillway wheel, and stays.
+  farRunners: [{ id: 'far-1', trigger: 44, points: [[38, 9.8, -26], [70.4, 9.8, -26]], speed: 2.0 }],
+  foreground: [23.5, 52, 75.5, 99],
 };

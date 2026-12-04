@@ -23,6 +23,8 @@ export class Drips {
   private readonly mesh: InstancedMesh;
   private readonly rng = new Rng(77);
   private readonly m = new Matrix4();
+  /** A drop hit the water near the camera (for its sound). */
+  onDrip: ((x: number) => void) | null = null;
 
   constructor(scene: Scene, material: MeshLambertMaterial, defs: readonly Drip[], private readonly water: FloodWater) {
     this.emitters = defs.map((def, i) => ({ def, next: 0.4 + i * 0.37, start: -1 }));
@@ -42,7 +44,10 @@ export class Drips {
       const age = t - e.start;
       const y = e.def.y - 0.5 * GRAVITY * age * age;
       if (y <= waterY) {
-        if (Math.abs(e.def.x - cameraX) < 22) this.water.ripple(e.def.x, -0.6, 0.022);
+        if (Math.abs(e.def.x - cameraX) < 22) {
+          this.water.ripple(e.def.x, -0.6, 0.022);
+          this.onDrip?.(e.def.x);
+        }
         e.start = -1;
         e.next = t + e.def.every * this.rng.range(0.6, 1.4);
         continue;

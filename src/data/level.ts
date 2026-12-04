@@ -5,6 +5,7 @@
  */
 
 import type { MachineDef } from './machine';
+import type { Hint, LampSlot } from './story';
 
 /** An axis-aligned rectangle on the gameplay plane. */
 export interface Rect {
@@ -93,6 +94,8 @@ export interface Interactable {
   side: 1 | -1;
   /** A gate this object opens once used (one-shots open it when they finish). */
   opens?: string;
+  /** A spillway lamp this object lights once used (a released spillway). */
+  releases?: string;
   /** Valves: tag wear, 0 = crisp new brass, 1 = worn smooth. */
   wear?: number;
 }
@@ -114,4 +117,12 @@ export interface LevelData {
   water?: WaterDef;
   camera?: CameraZone[];
   drips?: Drip[];
+  /** The zone's name (menus, save slots). */
+  name?: string;
+  /** Spillway lamps: the lamp trail (lit state persists and is saved). */
+  lamps?: LampSlot[];
+  /** Climbing to (x, y) ends the zone. */
+  exit?: { x: number; y: number };
+  /** Control prompts shown the first time each control is needed (the tutorial). */
+  hints?: Hint[];
 }

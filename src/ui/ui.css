@@ -1,0 +1,214 @@
+/* Menus and screens. Palette greys only; amber stays reserved for lamps and tags. */
+#ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-family: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+  color: #d4d9dc;
+  user-select: none;
+  z-index: 5;
+}
+#ui .screen {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  pointer-events: none;
+}
+#ui .screen.shown {
+  opacity: 1;
+  pointer-events: auto;
+}
+#ui .scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(11, 13, 16, 0.78) 0%, rgba(11, 13, 16, 0.35) 42%, rgba(11, 13, 16, 0) 62%);
+}
+#ui .scrim.full {
+  background: rgba(11, 13, 16, 0.72);
+}
+#ui .column {
+  position: absolute;
+  left: 8vw;
+  top: 22vh;
+  width: min(36rem, 40vw);
+}
+#ui .title {
+  margin: 0;
+  font-weight: 400;
+  font-size: clamp(2.6rem, 6vw, 6.4rem);
+  letter-spacing: 0.24em;
+  line-height: 1;
+  color: #d4d9dc;
+}
+#ui .tagline {
+  margin: 1.1rem 0 3.2rem 0.15rem;
+  font-style: italic;
+  font-size: clamp(0.95rem, 1.35vw, 1.35rem);
+  letter-spacing: 0.04em;
+  color: #b9c0c6;
+}
+#ui h2 {
+  margin: 0 0 2rem;
+  font-weight: 400;
+  font-size: clamp(1.3rem, 2.2vw, 2.2rem);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+#ui .list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+#ui .item {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.45rem 0 0.45rem 1.6rem;
+  position: relative;
+  font-size: clamp(0.9rem, 1.15vw, 1.15rem);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #77808a;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+#ui .item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0.9rem;
+  height: 1px;
+  background: #d4d9dc;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.2s ease;
+}
+#ui .item.on {
+  color: #d4d9dc;
+}
+#ui .item.on::before {
+  transform: scaleX(1);
+}
+#ui .item.off {
+  color: #3a4047;
+  cursor: default;
+}
+#ui .item .value {
+  margin-left: auto;
+  letter-spacing: 0.1em;
+  color: #b9c0c6;
+}
+#ui .item .bar {
+  margin-left: auto;
+  width: 9rem;
+  height: 2px;
+  background: #3a4047;
+  position: relative;
+}
+#ui .item .bar i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: #b9c0c6;
+}
+#ui .slot {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+}
+#ui .slot .sub {
+  font-size: 0.78em;
+  letter-spacing: 0.08em;
+  text-transform: none;
+  color: #77808a;
+}
+#ui .item.on .sub {
+  color: #b9c0c6;
+}
+#ui .keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.6rem 1.6rem;
+  margin-bottom: 2rem;
+  font-size: clamp(0.85rem, 1.05vw, 1.05rem);
+  color: #b9c0c6;
+}
+#ui .cap {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0.1em 0.45em;
+  margin-right: 0.3em;
+  border: 1px solid #77808a;
+  border-radius: 3px;
+  text-align: center;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8em;
+  color: #d4d9dc;
+}
+#ui .center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+#ui .center .list {
+  align-items: center;
+}
+#ui .prompt {
+  font-size: clamp(0.8rem, 1vw, 1rem);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #77808a;
+  animation: pendulum-breathe 3s ease-in-out infinite;
+}
+#ui .note {
+  margin-top: 0.8rem;
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  color: #3a4047;
+}
+#ui .card .lead {
+  font-style: italic;
+  color: #b9c0c6;
+  margin: 0 0 2.6rem;
+  font-size: clamp(1rem, 1.4vw, 1.4rem);
+}
+#ui .card .stats {
+  color: #77808a;
+  letter-spacing: 0.12em;
+  margin-bottom: 2.6rem;
+}
+#ui .hints {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#ui .hint {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(0.7rem, 0.85vw, 0.9rem);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #d4d9dc;
+  text-shadow: 0 0 8px rgba(11, 13, 16, 0.9);
+}
+@keyframes pendulum-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}

@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { INTAKE_HALL } from '../src/data/intakeHall';
+import { HintTracker } from '../src/game/hints';
+import { AutoSaves, MAX_AUTOSAVES, type KeyValueStore, type SaveSlot } from '../src/game/saves';
+import { DEFAULT_SETTINGS, loadSettings, sanitizeSettings, saveSettings } from '../src/game/settings';
+import type { ControlAction, ControlInput } from '../src/runner/controller';
+import { LampTrail } from '../src/world/story';
+import { World } from '../src/world/world';
+
+const DT = 1 / 60;
+
+class MemoryStore implements KeyValueStore {
+  data = new Map<string, string>();
+  getItem(k: string): string | null {
+    return this.data.get(k) ?? null;
+  }
+  setItem(k: string, v: string): void {
+    this.data.set(k, v);
+  }
+  removeItem(k: string): void {
+    this.data.delete(k);
+  }
+}
+
+class FakeInput implements ControlInput {
+  heldSet = new Set<ControlAction>();
+  pressedSet = new Set<ControlAction>();
+  held(a: ControlAction): boolean {
+    return this.heldSet.has(a);
+  }
+  pressed(a: ControlAction): boolean {
+    return this.pressedSet.has(a);
+  }
+}
+
+function slot(i: number, world: World): SaveSlot {
+  return { zone: 'intake', zoneName: 'The Intake Hall', checkpointIndex: i, complete: false, savedAt: 1000 + i, world: world.snapshot() };
+}
+
+// ------------------------------------------------------------------ autosaves
+
+test('autosaves keep the five newest, newest first', () => {
+  const saves = new AutoSaves(new MemoryStore());
+  const w = new World(INTAKE_HALL);
+  for (let i = 0; i < 8; i++) saves.push(slot(i, w));
+  const list = saves.list();
+  assert.equal(list.length, MAX_AUTOSAVES);
+  assert.deepEqual(
+    list.map((s) => s.checkpointIndex),
+    [7, 6, 5, 4, 3],
+  );
+  assert.equal(saves.latest()!.checkpointIndex, 7);
+});
+
+test('broken or foreign save data is ignored, never trusted', () => {
+  const store = new MemoryStore();
+  const saves = new AutoSaves(store);
+  store.setItem('pendulum.autosaves.v1', '{not json');
+  assert.deepEqual(saves.list(), []);
+  store.setItem('pendulum.autosaves.v1', JSON.stringify([{ zone: 'intake' }, 42, null]));
+  assert.deepEqual(saves.list(), []);
+  assert.deepEqual(new AutoSaves(null).list(), []);
+});
+
+test('a save round-trips the world: checkpoint, water, gates, lamps, time, deaths', () => {
+  const a = new World(INTAKE_HALL);
+  a.teleport(58.6, 0);
+  const input = new FakeInput();
+  for (let i = 0; i < 30; i++) a.step(DT, input); // stands on checkpoint 58.5
+  a.gates.open('sluice');
+  for (let i = 0; i < 240; i++) a.step(DT, input);
+  a.deaths = 3;
+  const snap = JSON.parse(JSON.stringify(a.snapshot()));
+  const b = new World(INTAKE_HALL);
+  b.restore(snap);
+  assert.equal(b.controller.checkpoint.x, 58.5);
+  assert.equal(b.controller.x, 58.5);
+  assert.ok(b.gates.isOpen('sluice') && b.gates.states[0]!.t === 1);
+  assert.ok(b.lamps.isLit('lamp-1'), 'the first lamp is lit');
+  assert.equal(b.deaths, 3);
+  assert.ok(b.water!.level >= snap.water - 1e-9 && b.water!.furthest >= 58.5);
+});
+
+// ------------------------------------------------------------------ settings
+
+test('settings are clamped and defaulted on load', () => {
+  assert.deepEqual(sanitizeSettings(null), DEFAULT_SETTINGS);
+  const s = sanitizeSettings({ volume: 5, brightness: -9, hints: 'yes', sway: false });
+  assert.equal(s.volume, 1);
+  assert.equal(s.brightness, -1);
+  assert.equal(s.hints, DEFAULT_SETTINGS.hints);
+  assert.equal(s.sway, false);
+  const store = new MemoryStore();
+  saveSettings(store, { ...DEFAULT_SETTINGS, volume: 0.25 });
+  assert.equal(loadSettings(store).volume, 0.25);
+});
+
+// ------------------------------------------------------------------ death, exit
+
+test('death counts, then the runner is back at the last checkpoint after the dark beat', () => {
+  const w = new World(INTAKE_HALL);
+  w.teleport(10.6, 0);
+  const input = new FakeInput();
+  input.heldSet.add('right');
+  let died = false;
+  for (let i = 0; i < 240 && !(died && w.controller.mode !== 'dead'); i++) {
+    w.step(DT, input);
+    if (w.controller.mode === 'dead') died = true;
+  }
+  assert.ok(died);
+  assert.equal(w.deaths, 1);
+  assert.equal(w.controller.x, w.controller.checkpoint.x);
+});
+
+test('climbing the exit ladder finishes the zone', () => {
+  const w = new World(INTAKE_HALL);
+  const exit = INTAKE_HALL.exit!;
+  w.teleport(exit.x, 3.6);
+  const input = new FakeInput();
+  input.heldSet.add('up');
+  for (let i = 0; i < 600 && !w.finished; i++) w.step(DT, input);
+  assert.ok(w.finished);
+});
+
+// ------------------------------------------------------------------ story
+
+test('the lamp trail: the first lamp starts lit, released lamps stay lit, saves restore them', () => {
+  const t = new LampTrail([
+    { id: 'a', x: 0, y: 0, z: 0, litAtStart: true },
+    { id: 'b', x: 0, y: 0, z: 0 },
+  ]);
+  assert.ok(t.isLit('a') && !t.isLit('b'));
+  t.light('b', 12);
+  t.light('b', 50);
+  assert.equal(t.litAt.get('b'), 12, 'lighting twice keeps the first time');
+  t.light('nope', 1);
+  assert.deepEqual(t.lit().sort(), ['a', 'b']);
+  const u = new LampTrail(t.slots);
+  u.restore(['b']);
+  assert.ok(u.isLit('b') && u.litAt.get('b') === -Infinity, 'restored lamps are already burning');
+});
+
+test('hints show near their spot and stay gone once the action is done', () => {
+  const h = new HintTracker([{ id: 'jump', x: 5, y: 0, range: 2, keys: ['Space'], label: 'Jump', action: 'jump' }]);
+  for (let i = 0; i < 60; i++) h.update(5, 0, () => false, DT, true);
+  assert.equal(h.alpha.get('jump'), 1);
+  h.update(5, 0, (a) => a === 'jump', DT, true);
+  for (let i = 0; i < 60; i++) h.update(5, 0, () => false, DT, true);
+  assert.equal(h.alpha.get('jump'), 0);
+  const off = new HintTracker(h.hints);
+  for (let i = 0; i < 60; i++) off.update(5, 0, () => false, DT, false);
+  assert.equal(off.alpha.get('jump'), 0, 'hints can be turned off');
+});
