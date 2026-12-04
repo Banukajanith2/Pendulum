@@ -128,7 +128,7 @@ if (which !== 'shafts') {
   await k.down('KeyE');
   await moment("c.interaction && c.interaction.t > 0.6", 'z2-lever');
   await moment("s.world.lamps.isLit('lamp-2') && s.world.time - s.world.lamps.litAt.get('lamp-2') > 2.4", 'z2-released');
-  await k.up('KeyE'); await k.press('KeyE');
+  await k.up('KeyE'); // the runner lets go of the lever on their own
   await k.down('KeyD');
   await moment("s.world.ride && s.world.ride.kind === 'depart' && s.world.ride.t > 0.7", 'z2-lift-out');
   await k.up('KeyD');
@@ -174,7 +174,7 @@ if (which !== 'pumps') {
   await tp(45.4, 25); await settle(20);
   await k.down('KeyE');
   await moment("s.world.lamps.isLit('lamp-3') && s.world.time - s.world.lamps.litAt.get('lamp-3') > 2.4", 'z3-released');
-  await k.up('KeyE'); await k.press('KeyE');
+  await k.up('KeyE'); // the runner lets go of the lever on their own
   await holdUntil(['KeyD'], 's.world.finished', 'into the lift');
   await page.waitForFunction(() => window.pendulum.game.state === 'ending', null, { timeout: 30000 });
   await page.waitForTimeout(600);

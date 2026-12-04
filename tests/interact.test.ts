@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { TUNING } from '../src/config/tuning';
 import type { Interactable, InteractType, LevelData } from '../src/data/level';
 import { INTERACTIONS } from '../src/interact/defs';
 import { aimArm, handPosition } from '../src/runner/animator';
@@ -77,7 +78,7 @@ for (const type of TYPES) {
   });
 }
 
-test('one-shots end by themselves; held levers wait for release', () => {
+test('one-shots end by themselves; a lever is held, then let go on its own (or sooner with E)', () => {
   const input = new FakeInput();
   const valve = startAt({ id: 'v', type: 'valve', x: 3, y: 0, side: 1 }, 2.2);
   let ended = 0;
@@ -86,10 +87,17 @@ test('one-shots end by themselves; held levers wait for release', () => {
   assert.equal(valve.mode, 'ground');
   assert.equal(ended, 1);
 
+  const L = TUNING.interact.lever;
   const lever = startAt({ id: 'l', type: 'lever', x: 3, y: 0, side: 1 }, 2.2);
-  for (let i = 0; i < 300; i++) lever.update(DT, input);
-  assert.equal(lever.mode, 'interact', 'a held lever stays held');
+  for (let i = 0; i < 60; i++) lever.update(DT, input);
+  assert.equal(lever.mode, 'interact', 'held through the release time');
+  assert.ok(L.autoRelease > L.releaseHold + 0.3, 'held long enough to release a spillway');
+  for (let i = 0; i < Math.ceil(L.autoRelease / DT) + 10; i++) lever.update(DT, input);
+  assert.equal(lever.mode, 'ground', 'lets go on their own');
+
+  const early = startAt({ id: 'l', type: 'lever', x: 3, y: 0, side: 1 }, 2.2);
+  for (let i = 0; i < 30; i++) early.update(DT, input);
   input.pressedSet.add('interact');
-  lever.update(DT, input);
-  assert.equal(lever.mode, 'ground', 'E releases it');
+  early.update(DT, input);
+  assert.equal(early.mode, 'ground', 'E lets go sooner');
 });

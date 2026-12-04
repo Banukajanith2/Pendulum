@@ -74,7 +74,7 @@ export const TUNING = {
     /** Walking speed while stepping to the anchor. */
     approachSpeed: 2.0,
     lever: {
-      /** Held until released (E, jump, or walking away). */
+      /** Pulled and held, then let go (on its own after autoRelease, or E/jump/walk away). */
       standOff: 0.45,
       pivotY: 0.5,
       gripHeight: 0.62,
@@ -83,6 +83,9 @@ export const TUNING = {
       pullTime: 0.4,
       /** A spillway lever (`releases`) counts as released once held pulled this long (s). */
       releaseHold: 1.1,
+      /** The runner lets go on their own after this long (s); E, a jump or walking away
+       *  lets go sooner. */
+      autoRelease: 1.7,
     },
     valve: {
       /** One-shot: both hands on the rim, a full turn with re-grips. */
