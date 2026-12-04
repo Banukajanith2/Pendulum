@@ -176,23 +176,57 @@ const HOOD: [number, number][] = [
  * `center` is the head's center relative to the neck; `focus` sets how narrow the
  * region feeding the point is (higher = thinner, sharper point).
  */
-const HOOD_TAIL = { center: [0.0, 0.21, 0.0], dir: [-1, 0.28, 0], length: 0.24, focus: 5, taper: 0.85 };
+const HOOD_TAIL = {
+  center: [0.0, 0.21, 0.0],
+  dir: [-1, 0.28, 0],
+  length: 0.24,
+  focus: 5,
+  taper: 0.85,
+  /** The end of the point curls upward: from `curlStart` (distance from the head
+   * center along the axis) over `curlLength`, turning through `curlAngle` radians,
+   * tightening toward the tip. */
+  curlStart: 0.29,
+  curlLength: 0.17,
+  curlAngle: 1.6,
+};
 
 function pullTail(x: number, y: number, z: number): [number, number, number] {
   const [cx, cy, cz] = HOOD_TAIL.center as [number, number, number];
-  const [dx0, dy0, dz0] = HOOD_TAIL.dir as [number, number, number];
-  const dl = Math.hypot(dx0, dy0, dz0);
-  const dx = dx0 / dl, dy = dy0 / dl, dz = dz0 / dl;
+  const [dx0, dy0] = HOOD_TAIL.dir as [number, number, number];
+  const dl = Math.hypot(dx0, dy0);
+  const dx = dx0 / dl, dy = dy0 / dl; // tail axis, in the xy plane
+  const nx = dy, ny = -dx; // perpendicular to it, pointing up
   const vx = x - cx, vy = y - cy, vz = z - cz;
   const len = Math.hypot(vx, vy, vz) || 1;
-  const along = vx * dx + vy * dy + vz * dz; // distance along the tail axis
+  const along = vx * dx + vy * dy; // distance along the tail axis
   const cos = along / len;
   if (cos <= 0) return [x, y, z];
   const w = cos ** HOOD_TAIL.focus; // 1 on the axis, falling off quickly around it
-  const px = vx - dx * along, py = vy - dy * along, pz = vz - dz * along; // off-axis part
   const squeeze = 1 - HOOD_TAIL.taper * w;
   const a = along + HOOD_TAIL.length * w;
-  return [cx + dx * a + px * squeeze, cy + dy * a + py * squeeze, cz + dz * a + pz * squeeze];
+  const up = (vx * nx + vy * ny) * squeeze; // off-axis offset in the xy plane
+  const side = vz * squeeze; // off-axis offset in z (unchanged by the curl)
+
+  // Curl: beyond curlStart, bend the axis toward `n` with angle θ(s) = A·(s/L)².
+  const s = Math.max(0, a - HOOD_TAIL.curlStart);
+  let ax = Math.min(a, HOOD_TAIL.curlStart);
+  let ay = 0;
+  let theta = 0;
+  if (s > 0) {
+    const steps = 12;
+    const ds = s / steps;
+    for (let i = 0; i < steps; i++) {
+      const t = Math.min(1, ((i + 0.5) * ds) / HOOD_TAIL.curlLength);
+      const th = HOOD_TAIL.curlAngle * t * t;
+      ax += Math.cos(th) * ds;
+      ay += Math.sin(th) * ds;
+    }
+    theta = HOOD_TAIL.curlAngle * Math.min(1, s / HOOD_TAIL.curlLength) ** 2;
+  }
+  // The offset `up` rides on the curve's normal, which turns with it.
+  const u = ax - Math.sin(theta) * up;
+  const v = ay + Math.cos(theta) * up;
+  return [cx + dx * u + nx * v, cy + dy * u + ny * v, cz + side];
 }
 
 /** The face opening, as an ellipse on the hood's front (yz plane, x > 0). */
