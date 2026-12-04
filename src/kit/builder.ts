@@ -164,6 +164,27 @@ export function barMatrix(a: Vector3, b: Vector3): Matrix4 {
   return new Matrix4().compose(mid, rot, new Vector3(1, len, 1));
 }
 
+/**
+ * Returns a non-indexed copy whose triangles face the other way (winding reversed,
+ * normals negated). Use for the inside of open shells, like a coat seen through its
+ * front opening, so back-face culling doesn't leave a see-through hole.
+ */
+export function insideOut(source: BufferGeometry): BufferGeometry {
+  const g = source.index ? source.toNonIndexed() : source.clone();
+  if (!g.attributes.normal) g.computeVertexNormals();
+  for (const name of ['position', 'normal'] as const) {
+    const a = g.attributes[name]!;
+    for (let i = 0; i < a.count; i += 3) {
+      const x = a.getX(i + 1), y = a.getY(i + 1), z = a.getZ(i + 1);
+      a.setXYZ(i + 1, a.getX(i + 2), a.getY(i + 2), a.getZ(i + 2));
+      a.setXYZ(i + 2, x, y, z);
+    }
+  }
+  const n = g.attributes.normal!;
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
+  return g;
+}
+
 /** Mixes two palette colors and returns a hex (for shades like engraved marks). */
 export function mixHex(a: number, b: number, t: number): number {
   return new Color(a).lerp(new Color(b), t).getHex();

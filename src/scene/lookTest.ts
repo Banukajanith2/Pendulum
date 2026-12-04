@@ -112,7 +112,7 @@ export class LookTestScene implements GameScene {
     this.runnerMat = createRunnerMaterial();
     this.runner = createRunnerModel(this.runnerMat.material);
     this.runner.root.position.set(RUNNER_X, 0, 0.05);
-    this.runnerLampBase = this.runner.lampLight.intensity;
+    this.runnerLampBase = this.runner.lampLight?.intensity ?? 0;
     this.scene.add(this.runner.root);
 
     addBand(this.buildForeground());
@@ -184,7 +184,9 @@ export class LookTestScene implements GameScene {
     this.water.update(t);
     (this.shaft.material as ShaderMaterial).uniforms.uTime!.value = t;
     // Barely-there flicker, never a strobe.
-    this.runner.lampLight.intensity = this.runnerLampBase * (1 + 0.04 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1));
+    if (this.runner.lampLight) {
+      this.runner.lampLight.intensity = this.runnerLampBase * (1 + 0.04 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1));
+    }
     this.runner.root.updateMatrixWorld(true);
     this.runnerMat.update(this.camera, this.runner.lampWorld(this.lampPos));
     return t;

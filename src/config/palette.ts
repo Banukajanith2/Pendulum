@@ -10,6 +10,8 @@ export const PALETTE = {
   amber: 0xe8a33d,
   /** Reserved: the runner's coat only. Nothing else in the world may use it. */
   rust: 0xa8432f,
+  /** Reserved: the runner's face and hands. Muted, close to pale grey. */
+  skin: 0xb49c8e,
   water: 0x5d7482,
 } as const;
 

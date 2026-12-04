@@ -7,7 +7,7 @@
  *  - merging into a depth band:   bandBuilder.addColored(piece, { x, y, z, rz })
  *  - instancing repeated copies:  instanced(piece, material, placements)
  */
-export { GeoBuilder, barMatrix, mixHex, placeMatrix, type AO, type Place } from './builder';
+export { GeoBuilder, barMatrix, insideOut, mixHex, placeMatrix, type AO, type Place } from './builder';
 export { instanced } from './instancing';
 export { girder, type GirderOptions } from './girder';
 export { truss, type TrussOptions, type TrussPattern } from './truss';

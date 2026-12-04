@@ -7,6 +7,7 @@ import { PostFX } from './render/postfx';
 import { GalleryScene } from './scene/gallery';
 import { LookTestScene } from './scene/lookTest';
 import type { GameScene } from './scene/types';
+import { ViewerScene } from './scene/viewer';
 
 installPendulumFog(); // before any material compiles
 
@@ -21,20 +22,27 @@ const input = new Input();
 const scenes = {
   look: new LookTestScene(input, params.get('scene') === 'gallery' ? 0 : startX, camDist),
   gallery: new GalleryScene(input, params.get('scene') === 'gallery' ? startX : 0),
+  viewer: new ViewerScene(),
 };
-let active: GameScene = params.get('scene') === 'gallery' ? scenes.gallery : scenes.look;
+const initial = params.get('scene');
+let active: GameScene = initial === 'gallery' ? scenes.gallery : initial === 'viewer' ? scenes.viewer : scenes.look;
 active.setActive?.(true);
 
 const post = new PostFX(renderer);
 const debug = new DebugOverlay(renderer);
 
-bindResize(renderer, [scenes.look.camera, scenes.gallery.camera], (w, h, pr) => post.setSize(w, h, pr));
+bindResize(renderer, [scenes.look.camera, scenes.gallery.camera, scenes.viewer.camera], (w, h, pr) =>
+  post.setSize(w, h, pr),
+);
 
-// G toggles the kit gallery (dev tool).
+// Dev tools: G toggles the kit gallery, V the character viewer. Pressing again returns
+// to the look test.
+const toggles: Record<string, GameScene> = { KeyG: scenes.gallery, KeyV: scenes.viewer };
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyG' || e.repeat) return;
+  const target = toggles[e.code];
+  if (!target || e.repeat) return;
   active.setActive?.(false);
-  active = active === scenes.gallery ? scenes.look : scenes.gallery;
+  active = active === target ? scenes.look : target;
   active.setActive?.(true);
 });
 
