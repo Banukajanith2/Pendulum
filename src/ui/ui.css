@@ -212,3 +212,26 @@
     opacity: 1;
   }
 }
+
+#ui .footer {
+  position: absolute;
+  left: 50%;
+  bottom: 4.5vh;
+  transform: translateX(-50%);
+  font-size: clamp(0.72rem, 0.85vw, 0.9rem);
+  letter-spacing: 0.14em;
+  color: #77808a;
+  white-space: nowrap;
+}
+#ui .footer a {
+  color: #b9c0c6;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  padding-bottom: 1px;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+#ui .footer a:hover,
+#ui .footer a:focus-visible {
+  color: #d4d9dc;
+  border-bottom-color: #d4d9dc;
+}

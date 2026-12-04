@@ -30,6 +30,8 @@ export interface ScreenSpec {
   onBack?: () => void;
   /** Keep the scene bright (main menu) or dim it (pause, end). */
   scrim?: 'side' | 'full';
+  /** Small line at the bottom centre (the main menu's credit). */
+  footer?: HTMLElement;
 }
 
 type UiSound = (kind: 'move' | 'select' | 'back') => void;
@@ -109,6 +111,10 @@ export class Menus {
     });
     box.appendChild(list);
     node.appendChild(box);
+    if (spec.footer) {
+      spec.footer.classList.add('footer');
+      node.appendChild(spec.footer);
+    }
     this.root.appendChild(node);
     const first = spec.items.findIndex((i) => !i.disabled);
     this.current = { node, spec, rows, index: Math.max(0, first) };

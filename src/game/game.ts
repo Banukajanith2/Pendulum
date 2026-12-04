@@ -13,6 +13,8 @@ import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from './s
 /** The game's name and tagline (the only text before the menus). */
 export const TITLE = 'Pendulum';
 export const TAGLINE = 'Someone has to keep it swinging.';
+/** The credit under the main menu. */
+export const AUTHOR = { name: 'Banuka Janith', url: 'https://banukajanith2.github.io/Portfolio/' };
 
 type State = 'prompt' | 'intro' | 'menu' | 'playing' | 'paused' | 'ending';
 
@@ -173,7 +175,14 @@ export class Game {
       { label: 'Settings', onSelect: () => this.showSettings(() => this.showMainMenu()) },
       { label: 'Controls', onSelect: () => this.showControls(() => this.showMainMenu()) },
     );
-    this.menus.show({ layout: 'side', title: TITLE, tagline: TAGLINE, items });
+    const credit = document.createElement('div');
+    const link = document.createElement('a');
+    link.href = AUTHOR.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = AUTHOR.name;
+    credit.append('A Game By ', link);
+    this.menus.show({ layout: 'side', title: TITLE, tagline: TAGLINE, items, footer: credit });
   }
 
   private showLoad(): void {
