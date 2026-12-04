@@ -24,6 +24,33 @@ function intakeDecor({ scene, material, seed }: DecorContext): (t: number) => vo
   const far = new GeoBuilder({ ao: { bottom: 0.6 } });
   const wallTone = mixHex(PALETTE.dark, PALETTE.mid, 0.45);
 
+  // ---- The way in: a doorway in the end wall's face (x = 0) and its barred gate standing
+  // open into the tunnel, so the runner has clearly just come through it.
+  {
+    const doorZ0 = -1.35; // the doorway spans z −1.35 … −0.15 in the wall face
+    const doorW = 1.2;
+    const doorH = 2.2;
+    const midZ = doorZ0 + doorW / 2;
+    near.box(0.06, doorH, doorW, PALETTE.black, { x: 0.02, y: doorH / 2, z: midZ }, { bottom: 1, over: 1 });
+    // Frame: two jambs and a heavy lintel standing out of the wall face.
+    for (const z of [doorZ0 - 0.08, doorZ0 + doorW + 0.08]) near.box(0.18, doorH + 0.1, 0.16, PALETTE.mid, { x: 0.09, y: (doorH + 0.1) / 2, z });
+    near.box(0.22, 0.22, doorW + 0.32, PALETTE.mid, { x: 0.11, y: doorH + 0.11, z: midZ });
+    near.box(0.24, 0.05, doorW + 0.36, PALETTE.dark, { x: 0.12, y: doorH + 0.24, z: midZ });
+    // The gate leaf, built in its own frame (hinge at the origin, leaf along +x), then
+    // swung open about its hinge at the doorway's front edge.
+    const leaf = new GeoBuilder({ ao: { bottom: 0.7 } });
+    const lw = doorW - 0.06;
+    const lh = doorH - 0.08;
+    leaf.box(lw, 0.06, 0.05, PALETTE.mid, { x: lw / 2, y: 0.06 });
+    leaf.box(lw, 0.06, 0.05, PALETTE.mid, { x: lw / 2, y: lh - 0.03 });
+    leaf.box(lw, 0.05, 0.05, PALETTE.mid, { x: lw / 2, y: lh * 0.45 });
+    for (const x of [0.03, lw - 0.03]) leaf.box(0.06, lh, 0.05, PALETTE.mid, { x, y: lh / 2 });
+    for (let x = 0.17; x < lw - 0.08; x += 0.14) leaf.box(0.025, lh - 0.1, 0.025, PALETTE.dark, { x, y: lh / 2 });
+    leaf.box(0.05, 0.16, 0.08, PALETTE.light, { x: lw - 0.09, y: lh * 0.5 }); // the latch
+    for (const y of [0.3, lh - 0.3]) leaf.cylinder(0.035, 0.035, 0.14, 6, PALETTE.dark, { x: 0.0, y }); // hinges
+    near.addColored(leaf.build(), { x: 0.05, y: 0.02, z: doorZ0 + doorW, ry: 0.4 });
+  }
+
   // ---- S1/S2 entry tunnel: piers with recessed bays between them; some bays are barred
   // vents onto a pale void beyond (the only daylight down here), the rest are panelled.
   const bayTone = mixHex(PALETTE.dark, PALETTE.mid, 0.2);
