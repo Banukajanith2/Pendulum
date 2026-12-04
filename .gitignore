@@ -8,3 +8,6 @@ screenshots/
 CLAUDE.md
 Pendulum Story and Prompts.md
 reference/
+
+# Claude Code personal settings
+.claude/settings.local.json
