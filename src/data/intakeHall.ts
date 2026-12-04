@@ -3,13 +3,13 @@ import type { PressDef } from './machine';
 
 /**
  * Zone 1, the Intake Hall: flooded low tunnels at the bottom of the Cistern Works. The
- * runner learns to move, opens a sluice with the first tagged valve, sees a press follow
- * their steps behind a grate, then solves the first press by stepping back.
+ * runner learns to move, opens a sluice with the first tagged valve, then solves the
+ * first press by stepping back.
  *
  *  S1 entry tunnel (0–34): low ceiling, drips, clock, tallies; a block, a channel, a step
  *  S2 sluice (~30): a gate, opened by the valve beside it                     checkpoint 31
- *  S3 gallery (34–72): ladder to a broken gantry over a flooded pit; a press behind a
- *     grate moves with the runner's steps; a far runner crosses a gantry      checkpoint 58.5
+ *  S3 gallery (34–72): ladder to a broken gantry over a flooded pit, a fenced lower
+ *     floor; a far runner crosses a distant gantry                              checkpoint 58.5
  *  S4 press chamber (72–93): wade under the press through a trench; at the dead end its
  *     lowered head is a step; walk BACK along it and it lifts you to the ledge checkpoint 80
  *  S5 upper route (78–121): over the dead end, a gap, the first lit lamp, the exit ladder
@@ -36,25 +36,6 @@ export const INTAKE_PRESS: PressDef = {
   floorY: -0.6, // the trench under it: wading under the head is always safe
   housingY: 4.1,
   drive: [{ a: [87.75, 0.35], b: [87.75, 4.3], z: -0.8, radius: 0.16 }],
-};
-
-/** Scenery: a press behind a grate that stamps as the runner walks by (see it, safely). */
-export const DEMO_PRESS: PressDef = {
-  kind: 'press',
-  id: 'demo',
-  inert: true,
-  xa: 58.5,
-  xb: 66,
-  ease: 'smooth',
-  x0: 62.2,
-  x1: 64.2,
-  headHeight: 0.55,
-  raised: 2.3,
-  lowered: 0.05,
-  floorY: 0,
-  z: -2.95,
-  housingY: 3.4,
-  drive: [{ a: [58.5, 0.45], b: [61.5, 0.45], z: -2.5, radius: 0.16 }],
 };
 
 export const INTAKE_HALL: LevelData = {
@@ -99,7 +80,7 @@ export const INTAKE_HALL: LevelData = {
     { x: 58.5, y: 0 },
     { x: 80, y: 2.6 },
   ],
-  machines: [INTAKE_PRESS, DEMO_PRESS],
+  machines: [INTAKE_PRESS],
   water: {
     keys: [
       [0, 0.15],

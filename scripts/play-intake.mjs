@@ -1,7 +1,7 @@
 // Usage: npm run play:intake -- [outDir] [prefix]   e.g. npm run play:intake -- screenshots/step-6 r6-
 // Plays the Intake Hall's key moments with real key presses (teleporting between them):
 // wading ripples, the channel jump, the valve and sluice, the gantry and the far runner,
-// the demonstration press, wading under the press, riding it back up, the lamp, and a
+// the fenced gallery floor, wading under the press, riding it back up, the lamp, and a
 // death fade. Moments are detected in the page every frame, and the loop is paused there.
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
@@ -72,7 +72,7 @@ await tp(47.5, 2.4); await settle(40);
 await moment('true', 'gantry');
 await tp(61.5, 0); await settle(40);
 await k.down('KeyD');
-await moment('c.x > 63.5', 'demo-press');
+await moment('c.x > 63.5', 'gallery-floor');
 await k.up('KeyD');
 
 // The press: wade under it (it comes down above you), then ride it back up.
