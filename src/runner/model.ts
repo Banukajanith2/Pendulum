@@ -179,15 +179,15 @@ const HOOD: [number, number][] = [
 const HOOD_TAIL = {
   center: [0.0, 0.21, 0.0],
   dir: [-1, 0.28, 0],
-  length: 0.24,
+  length: 0.3,
   focus: 5,
   taper: 0.85,
-  /** The end of the point curls upward: from `curlStart` (distance from the head
-   * center along the axis) over `curlLength`, turning through `curlAngle` radians,
-   * tightening toward the tip. */
-  curlStart: 0.29,
-  curlLength: 0.17,
-  curlAngle: 1.6,
+  /** The end of the point curls DOWNWARD: from `curlStart` (distance from the head
+   * center along the axis) over `curlLength`, turning through `curlAngle` radians
+   * (negative = down), tightening toward the tip. */
+  curlStart: 0.25,
+  curlLength: 0.24,
+  curlAngle: -2.5,
 };
 
 function pullTail(x: number, y: number, z: number): [number, number, number] {
