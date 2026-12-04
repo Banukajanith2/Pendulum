@@ -1,0 +1,13 @@
+// The only colors the game may use. See CLAUDE.md "Art rules".
+export const PALETTE = {
+  black: 0x0b0d10,
+  dark: 0x1a1e23,
+  mid: 0x3a4047,
+  light: 0x77808a,
+  pale: 0xb9c0c6,
+  fog: 0xd4d9dc,
+  amber: 0xe8a33d,
+  water: 0x5d7482,
+} as const;
+
+export type PaletteKey = keyof typeof PALETTE;
