@@ -1,0 +1,126 @@
+/**
+ * FEEL TUNING: every number that shapes how the runner moves, animates and is framed.
+ * Units are world units (the runner is ~1.4 tall) and seconds. Edit freely; nothing else
+ * in the code hard-codes these. Kept free of imports so tests can load it directly.
+ */
+export const TUNING = {
+  move: {
+    /** Top speed walking (no Shift). */
+    walkSpeed: 2.4,
+    /** Top speed with Shift held. */
+    runSpeed: 4.4,
+    /** How fast the runner reaches top speed on the ground (units/s²). */
+    groundAccel: 26,
+    /** How fast the runner stops on the ground when no direction is held. */
+    groundDecel: 34,
+    /** Extra accel when pushing against current motion (snappier turnarounds). */
+    turnAccel: 48,
+    /** Steering in the air: some control, not full (keeps jumps committed). */
+    airAccel: 14,
+    /** Air drag when no direction is held. Low, so momentum carries over gaps. */
+    airDecel: 4,
+  },
+
+  jump: {
+    /** Apex height of a full (held) jump above the take-off point. */
+    height: 1.2,
+    /** Seconds to reach the apex of a full jump. Shorter = snappier, heavier. */
+    timeToApex: 0.33,
+    /** Gravity multiplier while falling. > 1 kills floaty arcs. */
+    fallGravity: 1.9,
+    /** Gravity multiplier while rising with the button released: tap = short hop. */
+    releaseGravity: 2.8,
+    /** Fastest fall speed (units/s). */
+    maxFallSpeed: 13,
+    /** Grace period after walking off a ledge during which a jump still works (s). */
+    coyoteTime: 0.1,
+    /** A jump pressed this long before landing fires on landing (s). */
+    bufferTime: 0.12,
+  },
+
+  body: {
+    /** Collider half-width and height (feet at the bottom). */
+    halfWidth: 0.2,
+    height: 1.2,
+    /** Collision substep size, so fast falls never tunnel through thin decks. */
+    maxStep: 0.05,
+  },
+
+  ladder: {
+    climbSpeed: 1.6,
+    /** How close (x) the runner must be to a ladder to grab it. */
+    grabRange: 0.35,
+    /** How fast the runner slides onto the ladder's x while climbing (1/s). */
+    snap: 14,
+    /** Sideways push when jumping off a ladder. */
+    jumpOffSpeed: 2.6,
+  },
+
+  land: {
+    /** Landing squash: duration (s), and the fall speed that gives the full squash. */
+    squashTime: 0.22,
+    hardFallSpeed: 9,
+  },
+
+  lever: {
+    /** How close (x) the runner must be to grab a lever. */
+    grabRange: 0.6,
+    /** Where the runner stands while holding it: this far from the lever's base. */
+    gripDistance: 0.42,
+  },
+
+  death: {
+    /** Falling below this y kills the runner. */
+    fallY: -6,
+    /** Collapse animation length before respawning (s). */
+    collapseTime: 0.8,
+  },
+
+  camera: {
+    fov: 35,
+    /** Distance from the gameplay plane and height above the runner's feet. */
+    distance: 13,
+    height: 2.2,
+    /** How far below the camera it looks, at the runner's plane. */
+    lookDown: 0.45,
+    /** Follow lag (1/s): higher = tighter. Separate for x and y. */
+    lagX: 3.2,
+    lagY: 2.4,
+    /** Leads the runner in the facing direction by this much, eased in. */
+    lookAhead: 1.3,
+    lookAheadLag: 1.6,
+    /** Vertical dead zone: small hops don't move the camera. */
+    deadZoneY: 0.5,
+    /** Faint idle sway (units) and its speed. */
+    sway: 0.035,
+    swaySpeed: 0.35,
+  },
+
+  anim: {
+    /** Distance per full walk cycle (two steps) and per full run cycle. */
+    walkStride: 1.1,
+    runStride: 1.6,
+    /** Leg swing amplitude (radians) walking and running; knee bend on the lifting leg. */
+    walkSwing: 0.5,
+    runSwing: 0.85,
+    walkKnee: 0.7,
+    runKnee: 1.25,
+    /** Back-arm swing; the lantern arm swings much less so the light stays steady. */
+    armSwing: 0.55,
+    lampArmSwing: 0.12,
+    /** Vertical bob per step and forward lean at full run (radians). */
+    bob: 0.035,
+    runLean: 0.2,
+    /** Seconds to flip facing (the paper-cut turn). */
+    turnTime: 0.09,
+    /** Joint smoothing toward each pose (1/s). Higher = snappier. */
+    blend: 16,
+    /** Lantern pendulum: natural frequency (1/s), damping ratio, and how hard the runner's
+     *  acceleration kicks it. */
+    lampFreq: 6.5,
+    lampDamping: 0.18,
+    lampKick: 0.045,
+  },
+};
+
+export type Tuning = typeof TUNING;

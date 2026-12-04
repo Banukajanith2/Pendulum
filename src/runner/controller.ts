@@ -1,0 +1,338 @@
+import { TUNING, type Tuning } from '../config/tuning';
+import type { Checkpoint, Ladder, LevelData, Lever, Solid } from '../data/level';
+
+/** The subset of input the controller reads. The real Input class satisfies it. */
+export type ControlAction = 'left' | 'right' | 'up' | 'down' | 'jump' | 'run' | 'interact';
+export interface ControlInput {
+  held(a: ControlAction): boolean;
+  pressed(a: ControlAction): boolean;
+}
+
+export type Mode = 'ground' | 'air' | 'climb' | 'lever' | 'dead';
+
+const EPS = 1e-4;
+
+function approach(v: number, target: number, step: number): number {
+  return v < target ? Math.min(v + step, target) : Math.max(v - step, target);
+}
+
+/**
+ * Kinematic platformer controller on the z = 0 plane. Position (x, y) is the middle of the
+ * feet. Fixed-step only: call `update(dt)` at 60 Hz. No physics engine: velocities are
+ * integrated directly and resolved against axis-aligned solids, one axis at a time, in
+ * small substeps.
+ *
+ * Feel: coyote time, jump buffering, variable jump height (release to cut), heavier
+ * gravity on the way down and a fall-speed cap, so arcs are quick and weighty, not floaty.
+ */
+export class RunnerController {
+  readonly level: LevelData;
+  readonly t: Tuning;
+
+  x = 0;
+  y = 0;
+  vx = 0;
+  vy = 0;
+  prevX = 0;
+  prevY = 0;
+  facing: 1 | -1 = 1;
+  mode: Mode = 'ground';
+
+  /** Seconds left in which a jump still counts as "from the ground". */
+  coyote = 0;
+  /** Seconds left in which a buffered jump press is still waiting to fire. */
+  buffer = 0;
+  /** Which button started the current jump (its release cuts the jump short). */
+  jumpButton: 'jump' | 'up' | null = null;
+  /** Landing squash: strength 0..1 of the last landing, and seconds since it. */
+  landImpact = 0;
+  landTime = 99;
+  /** Total distance climbed (drives the climb cycle). */
+  climbDistance = 0;
+  ladder: Ladder | null = null;
+  lever: Lever | null = null;
+  deathTime = 0;
+  checkpoint: Checkpoint;
+
+  /** Gravity and jump speed derived from the tuned height and time to apex. */
+  readonly gravity: number;
+  readonly jumpSpeed: number;
+
+  constructor(level: LevelData, tuning: Tuning = TUNING) {
+    this.level = level;
+    this.t = tuning;
+    const { height, timeToApex } = tuning.jump;
+    this.gravity = (2 * height) / (timeToApex * timeToApex);
+    this.jumpSpeed = (2 * height) / timeToApex;
+    this.checkpoint = level.spawn;
+    this.respawn();
+  }
+
+  get grounded(): boolean {
+    return this.mode === 'ground' || this.mode === 'lever';
+  }
+
+  respawn(): void {
+    this.x = this.prevX = this.checkpoint.x;
+    this.y = this.prevY = this.checkpoint.y;
+    this.vx = this.vy = 0;
+    this.mode = 'ground';
+    this.facing = 1;
+    this.coyote = this.buffer = 0;
+    this.jumpButton = null;
+    this.ladder = this.lever = null;
+    this.landTime = 99;
+    this.deathTime = 0;
+  }
+
+  /** Kills the runner (falls, crushes, debug). */
+  die(): void {
+    if (this.mode === 'dead') return;
+    this.mode = 'dead';
+    this.deathTime = 0;
+    this.vx = 0;
+    this.vy = 0;
+  }
+
+  update(dt: number, input: ControlInput): void {
+    this.prevX = this.x;
+    this.prevY = this.y;
+    this.landTime += dt;
+
+    if (this.mode === 'dead') {
+      this.deathTime += dt;
+      if (this.deathTime >= this.t.death.collapseTime) this.respawn();
+      return;
+    }
+
+    const axis = (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0);
+    const nearLadder = this.findLadder();
+    // W / Up climbs when a ladder is in reach, otherwise it jumps (like Space).
+    const upJumps = input.pressed('up') && !(nearLadder && this.y < nearLadder.y1 - 0.2);
+    if (input.pressed('jump') || upJumps) {
+      this.buffer = this.t.jump.bufferTime;
+      this.jumpButton = input.pressed('jump') ? 'jump' : 'up';
+    } else {
+      this.buffer = Math.max(0, this.buffer - dt);
+    }
+
+    if (this.mode === 'lever') {
+      this.updateLever(input, axis);
+      return;
+    }
+    if (this.mode === 'climb') {
+      this.updateClimb(dt, input);
+      return;
+    }
+
+    // Grab a ladder: Up from below or beside it, Down from standing on its top.
+    if (nearLadder) {
+      const fromBelow = input.held('up') && this.y < nearLadder.y1 - 0.2 && this.y >= nearLadder.y0 - 0.05;
+      const fromTop = input.held('down') && this.grounded && Math.abs(this.y - nearLadder.y1) < 0.05;
+      if (fromBelow || fromTop) {
+        this.mode = 'climb';
+        this.ladder = nearLadder;
+        this.vx = this.vy = 0;
+        this.buffer = 0;
+        return;
+      }
+    }
+
+    // Grab a lever.
+    if (input.pressed('interact') && this.grounded) {
+      const lever = this.level.levers.find(
+        (l) => Math.abs(l.x - this.x) < this.t.lever.grabRange && Math.abs(l.y - this.y) < 0.1,
+      );
+      if (lever) {
+        this.mode = 'lever';
+        this.lever = lever;
+        this.facing = lever.x >= this.x ? 1 : -1;
+        this.vx = 0;
+        return;
+      }
+    }
+
+    this.updateMove(dt, input, axis);
+  }
+
+  // ------------------------------------------------------------------ modes
+
+  private updateMove(dt: number, input: ControlInput, axis: number): void {
+    const m = this.t.move;
+    const wasGrounded = this.grounded;
+    const top = (input.held('run') ? m.runSpeed : m.walkSpeed) * axis;
+    let accel: number;
+    if (wasGrounded) {
+      if (axis === 0) accel = m.groundDecel;
+      else if (this.vx !== 0 && Math.sign(this.vx) !== axis) accel = m.turnAccel;
+      else accel = m.groundAccel;
+    } else {
+      accel = axis === 0 ? m.airDecel : m.airAccel;
+    }
+    this.vx = approach(this.vx, top, accel * dt);
+    if (axis !== 0) this.facing = axis as 1 | -1;
+
+    // Coyote time and buffered jumps.
+    this.coyote = wasGrounded ? this.t.jump.coyoteTime : Math.max(0, this.coyote - dt);
+    if (this.buffer > 0 && this.coyote > 0) {
+      this.vy = this.jumpSpeed;
+      this.mode = 'air';
+      this.coyote = 0;
+      this.buffer = 0;
+    }
+
+    // Gravity: heavier falling, and heavier still rising once the button is released.
+    let g = this.gravity;
+    if (this.vy < 0) g *= this.t.jump.fallGravity;
+    else if (this.vy > 0 && !(this.jumpButton && input.held(this.jumpButton))) g *= this.t.jump.releaseGravity;
+    this.vy = Math.max(this.vy - g * dt, -this.t.jump.maxFallSpeed);
+
+    const vyBefore = this.vy;
+    const landed = this.moveAndCollide(this.vx * dt, this.vy * dt);
+    const supported = landed || (this.vy <= 0 && this.supportBelow());
+    if (supported) {
+      if (!wasGrounded) {
+        this.landImpact = Math.min(1, Math.max(0, -vyBefore / this.t.land.hardFallSpeed));
+        this.landTime = 0;
+        this.jumpButton = null;
+      }
+      this.mode = 'ground';
+      if (this.vy < 0) this.vy = 0;
+    } else {
+      this.mode = 'air';
+    }
+
+    if (this.mode === 'ground') this.updateCheckpoint();
+    if (this.y < this.t.death.fallY) this.die();
+  }
+
+  /** The furthest checkpoint passed while standing or climbing at about its height. */
+  private updateCheckpoint(): void {
+    for (const c of this.level.checkpoints) {
+      if (this.x >= c.x && c.x > this.checkpoint.x - EPS && Math.abs(this.y - c.y) < 0.6) this.checkpoint = c;
+    }
+  }
+
+  private updateClimb(dt: number, input: ControlInput): void {
+    const ladder = this.ladder!;
+    const L = this.t.ladder;
+    this.x += (ladder.x - this.x) * (1 - Math.exp(-L.snap * dt));
+    if (input.pressed('jump')) {
+      // Jump off: a small hop away, in the held direction or the facing one.
+      const axis = (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0);
+      if (axis !== 0) this.facing = axis as 1 | -1;
+      this.mode = 'air';
+      this.ladder = null;
+      this.vy = this.jumpSpeed * 0.55;
+      this.vx = this.facing * L.jumpOffSpeed;
+      this.jumpButton = 'jump';
+      this.buffer = 0;
+      return;
+    }
+    this.updateCheckpoint();
+    const dir = (input.held('up') ? 1 : 0) - (input.held('down') ? 1 : 0);
+    this.vy = dir * L.climbSpeed;
+    const before = this.y;
+    this.y += this.vy * dt;
+    if (this.y >= ladder.y1) {
+      // Step off the top onto the ledge.
+      this.y = ladder.y1;
+      if (dir > 0) this.leaveLadder();
+    } else if (this.y <= ladder.y0) {
+      this.y = ladder.y0;
+      if (dir < 0) this.leaveLadder();
+    }
+    this.climbDistance += Math.abs(this.y - before);
+  }
+
+  private leaveLadder(): void {
+    this.mode = 'ground';
+    this.ladder = null;
+    this.vy = 0;
+    this.landTime = 99;
+  }
+
+  private updateLever(input: ControlInput, axis: number): void {
+    const lever = this.lever!;
+    // Step into the grip position beside the handle, so the hands meet it.
+    const gripX = lever.x - this.facing * this.t.lever.gripDistance;
+    this.x += (gripX - this.x) * (1 - Math.exp(-12 / 60));
+    // Release by pressing interact again, jumping, or walking away from the lever.
+    const away = axis !== 0 && Math.sign(axis) !== Math.sign(lever.x - this.x || this.facing);
+    if (input.pressed('interact') || this.buffer > 0 || away) {
+      this.mode = 'ground';
+      this.lever = null;
+    }
+  }
+
+  // ------------------------------------------------------------------ collision
+
+  private findLadder(): Ladder | null {
+    for (const l of this.level.ladders) {
+      if (Math.abs(l.x - this.x) < this.t.ladder.grabRange && this.y >= l.y0 - 0.05 && this.y <= l.y1 + 0.05) return l;
+    }
+    return null;
+  }
+
+  private overlaps(s: Solid, x: number, y: number): boolean {
+    const hw = this.t.body.halfWidth;
+    return x + hw > s.x0 + EPS && x - hw < s.x1 - EPS && y + this.t.body.height > s.bottom + EPS && y < s.top - EPS;
+  }
+
+  /** Moves by (dx, dy) in substeps, X then Y each step. Returns true if it landed. */
+  private moveAndCollide(dx: number, dy: number): boolean {
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / this.t.body.maxStep));
+    let landed = false;
+    for (let i = 0; i < steps; i++) {
+      this.stepX(dx / steps);
+      if (this.stepY(dy / steps)) landed = true;
+    }
+    return landed;
+  }
+
+  private stepX(d: number): void {
+    if (d === 0) return;
+    this.x += d;
+    const hw = this.t.body.halfWidth;
+    for (const s of this.level.solids) {
+      if (s.oneWay || !this.overlaps(s, this.x, this.y)) continue;
+      this.x = d > 0 ? s.x0 - hw : s.x1 + hw;
+      this.vx = 0;
+    }
+  }
+
+  private stepY(d: number): boolean {
+    if (d === 0) return false;
+    const fromY = this.y;
+    this.y += d;
+    let landed = false;
+    for (const s of this.level.solids) {
+      if (!this.overlaps(s, this.x, this.y)) continue;
+      if (s.oneWay) {
+        // Only from above: falling, and the feet were at or above the top before the step.
+        if (d < 0 && fromY >= s.top - EPS) {
+          this.y = s.top;
+          this.vy = 0;
+          landed = true;
+        }
+        continue;
+      }
+      if (d < 0) {
+        this.y = s.top;
+        landed = true;
+      } else {
+        this.y = s.bottom - this.t.body.height; // bonk
+      }
+      this.vy = 0;
+    }
+    return landed;
+  }
+
+  /** Is there ground right under the feet (for walking off nothing vs standing still)? */
+  private supportBelow(): boolean {
+    const hw = this.t.body.halfWidth;
+    return this.level.solids.some(
+      (s) => this.x + hw > s.x0 + EPS && this.x - hw < s.x1 - EPS && Math.abs(this.y - s.top) < 0.02,
+    );
+  }
+}

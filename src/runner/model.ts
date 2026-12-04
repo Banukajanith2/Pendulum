@@ -40,12 +40,20 @@ export interface RunnerModel {
   readonly armBack: Group;
   readonly legFront: Group;
   readonly legBack: Group;
+  /** Knee pivots (children of the legs). Negative z rotation bends the shin back. */
+  readonly kneeFront: Group;
+  readonly kneeBack: Group;
   /** Hangs from the front hand; `poseLamp()` keeps it upright. */
   readonly lamp: Group;
   readonly lampLight: PointLight | null;
   lampWorld(out: Vector3): Vector3;
   /** +1 faces right, −1 faces left. Keeps the 3/4 turn toward the camera. */
   setFacing(dir: 1 | -1): void;
+  /**
+   * Continuous facing for animated turns: f in [−1, 1] scales the mirror (passing through
+   * 0 flips like a paper cut-out), and `turn` (radians) is the turn toward the camera.
+   */
+  setFacingBlend(f: number, turn?: number): void;
   /** Re-levels the lantern after the arm or torso rotation changes. */
   poseLamp(): void;
 }
@@ -64,6 +72,8 @@ const SHOULDER_Y = 0.84;
 const NECK_Y = 0.9;
 const SHOULDER_Z = 0.165;
 const HIP_Z = 0.07;
+/** Hip to knee. The sole sits 0.4225 below the hip (feet at y = 0). */
+const KNEE = 0.16;
 
 // ------------------------------------------------------------------ body (v1)
 
@@ -128,14 +138,22 @@ function buildArm(): GeoBuilder {
   return b;
 }
 
-function buildLeg(): GeoBuilder {
+/** Upper leg, from the hip pivot down to the knee (same look as the v1 single leg). */
+function buildThigh(): GeoBuilder {
+  const b = new GeoBuilder({ ao: { bottom: 0.8 } });
+  b.cylinder(0.055, 0.0535, KNEE + 0.01, 6, L.trousers, { y: -(KNEE + 0.01) / 2 });
+  return b;
+}
+
+/** Lower leg from the knee pivot: trouser, rolled hem, chunky boot with the toe at +x. */
+function buildShin(): GeoBuilder {
   const b = new GeoBuilder({ ao: { bottom: 0.7 } });
-  b.cylinder(0.055, 0.052, 0.3, 6, L.trousers, { y: -0.16 });
-  b.cylinder(0.062, 0.062, 0.035, 6, mixHex(L.trousers, PALETTE.mid, 0.4), { y: -0.29 }); // rolled hem
-  // Chunky boot with a rounded toe pointing +x.
-  b.box(0.17, 0.1, 0.11, L.boots, { x: 0.025, y: -0.37 });
-  b.add(new IcosahedronGeometry(0.06, 0), L.boots, { x: 0.1, y: -0.375, sy: 0.8 });
-  b.box(0.19, 0.025, 0.12, mixHex(L.boots, PALETTE.mid, 0.5), { x: 0.035, y: -0.41 }); // sole
+  b.add(new IcosahedronGeometry(0.054, 1), L.trousers, { sy: 0.9 }); // knee, keeps the bend closed
+  b.cylinder(0.0535, 0.052, 0.15, 6, L.trousers, { y: -0.075 });
+  b.cylinder(0.062, 0.062, 0.035, 6, mixHex(L.trousers, PALETTE.mid, 0.4), { y: -0.29 + KNEE }); // rolled hem
+  b.box(0.17, 0.1, 0.11, L.boots, { x: 0.025, y: -0.37 + KNEE });
+  b.add(new IcosahedronGeometry(0.06, 0), L.boots, { x: 0.1, y: -0.375 + KNEE, sy: 0.8 });
+  b.box(0.19, 0.025, 0.12, mixHex(L.boots, PALETTE.mid, 0.5), { x: 0.035, y: -0.41 + KNEE }); // sole
   return b;
 }
 
@@ -274,8 +292,10 @@ export function createRunnerModel(material: Material, opts: RunnerOptions = {}):
   };
 
   const hips = group(body, 0, HIP_Y, 0);
-  const legFront = group(hips, 0, 0, HIP_Z, part(buildLeg()));
-  const legBack = group(hips, 0, 0, -HIP_Z, part(buildLeg()));
+  const legFront = group(hips, 0, 0, HIP_Z, part(buildThigh()));
+  const kneeFront = group(legFront, 0, -KNEE, 0, part(buildShin()));
+  const legBack = group(hips, 0, 0, -HIP_Z, part(buildThigh()));
+  const kneeBack = group(legBack, 0, -KNEE, 0, part(buildShin()));
 
   // The torso pivots at the hips; the coat geometry is authored in body space.
   const torso = group(body, 0, HIP_Y, 0);
@@ -343,6 +363,8 @@ export function createRunnerModel(material: Material, opts: RunnerOptions = {}):
     armBack,
     legFront,
     legBack,
+    kneeFront,
+    kneeBack,
     lamp,
     lampLight,
     lampWorld(out) {
@@ -351,6 +373,10 @@ export function createRunnerModel(material: Material, opts: RunnerOptions = {}):
     setFacing(dir) {
       facing = dir;
       applyFacing();
+    },
+    setFacingBlend(f, turn = L.turnToCamera) {
+      body.scale.x = Math.abs(f) < 0.02 ? 0.02 * Math.sign(f || 1) : f;
+      body.rotation.y = -turn * Math.sign(f || 1);
     },
     poseLamp,
   };

@@ -8,6 +8,8 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../config/palette';
+import { TUNING } from '../config/tuning';
+import { RunnerAnimator, type AnimInput } from '../runner/animator';
 import { createRunnerMaterial } from '../runner/material';
 import { createRunnerModel } from '../runner/model';
 import type { GameScene } from './types';
@@ -22,6 +24,20 @@ const VIEWS = [
 ] as const;
 
 const CAM = { y: 0.75, z: 7, fov: 42 };
+
+/** Animation previews for layout 'poses': each feeds the animator a steady state. */
+const POSES: { name: string; input: (t: number) => Partial<AnimInput> }[] = [
+  { name: 'idle', input: () => ({}) },
+  { name: 'walk', input: () => ({ vx: TUNING.move.walkSpeed }) },
+  { name: 'run', input: () => ({ vx: TUNING.move.runSpeed }) },
+  { name: 'jump (rising)', input: () => ({ mode: 'air', vx: TUNING.move.walkSpeed, vy: 4.5 }) },
+  { name: 'fall', input: () => ({ mode: 'air', vx: TUNING.move.walkSpeed, vy: -7 }) },
+  { name: 'land', input: () => ({ landImpact: 1, landTime: 0.05 }) },
+  { name: 'climb', input: (t) => ({ mode: 'climb', climbDistance: t * TUNING.ladder.climbSpeed }) },
+  { name: 'hold lever', input: () => ({ mode: 'lever' }) },
+  { name: 'death', input: () => ({ mode: 'dead', deathTime: 0.7 }) },
+  { name: 'walk left', input: () => ({ vx: -TUNING.move.walkSpeed, facing: -1 }) },
+];
 
 /**
  * Character viewer (press V). Three rows on a plain pale background:
@@ -38,12 +54,14 @@ export class ViewerScene implements GameScene {
   private readonly labelItems: { el: HTMLDivElement; at: Vector3 }[] = [];
   private time = 0;
   private prevTime = 0;
+  private readonly previews: { animator: RunnerAnimator; input: (t: number) => Partial<AnimInput> }[] = [];
 
   /**
    * @param layout 'grid' (default): the three angles at two sizes. 'sides': pure side-on,
    *   facing right and facing left (mirrored), large, shaded above and silhouettes below.
+   *   'poses': every animation state, live, in two rows (shaded).
    */
-  constructor(layout: 'grid' | 'sides' = 'grid') {
+  constructor(layout: 'grid' | 'sides' | 'poses' = 'grid') {
     this.scene.background = new Color(PALETTE.fog);
     this.scene.add(new HemisphereLight(PALETTE.fog, PALETTE.mid, 2.6));
     const key = new DirectionalLight(PALETTE.fog, 2.6);
@@ -65,6 +83,22 @@ export class ViewerScene implements GameScene {
     this.camera.position.set(0, CAM.y, CAM.z);
     this.camera.lookAt(0, CAM.y, 0);
     this.camera.updateMatrixWorld();
+
+    if (layout === 'poses') {
+      POSES.forEach((pose, i) => {
+        const row = Math.floor(i / 5);
+        const x = ((i % 5) - 2) * 1.85;
+        const y = row === 0 ? 1.5 : -0.6;
+        const r = createRunnerModel(shaded, { light: false });
+        r.root.position.set(x, y, 0);
+        this.scene.add(r.root);
+        this.previews.push({ animator: new RunnerAnimator(r), input: pose.input });
+        this.label(pose.name, new Vector3(x, y - 0.25, 0));
+      });
+      Object.assign(this.labels.style, { position: 'fixed', inset: '0', pointerEvents: 'none', display: 'none' });
+      document.body.appendChild(this.labels);
+      return;
+    }
 
     if (layout === 'sides') {
       place(false, 0, -1.6, 1.3, 1.25, 1);
@@ -103,9 +137,26 @@ export class ViewerScene implements GameScene {
   update(dt: number): void {
     this.prevTime = this.time;
     this.time += dt;
+    for (const p of this.previews) {
+      const i: AnimInput = {
+        mode: 'ground',
+        vx: 0,
+        vy: 0,
+        dx: 0,
+        facing: 1,
+        landImpact: 0,
+        landTime: 99,
+        climbDistance: 0,
+        deathTime: 0,
+        ...p.input(this.time),
+      };
+      if (i.dx === 0 && i.mode === 'ground') i.dx = i.vx * dt;
+      p.animator.update(dt, i);
+    }
   }
 
   render(alpha: number): number {
+    for (const p of this.previews) p.animator.apply(alpha);
     const w = window.innerWidth;
     const h = window.innerHeight;
     const p = new Vector3();

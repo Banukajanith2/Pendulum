@@ -1,13 +1,23 @@
-export type Action = 'left' | 'right' | 'jump' | 'interact';
+import type { ControlAction } from '../runner/controller';
 
+export type Action = ControlAction;
+
+/**
+ * Bindings. W / Up is "up": it climbs when a ladder is in reach and jumps otherwise (the
+ * controller decides). Space always jumps. Shift runs.
+ */
 const BINDINGS: Record<string, Action> = {
   KeyA: 'left',
   ArrowLeft: 'left',
   KeyD: 'right',
   ArrowRight: 'right',
+  KeyW: 'up',
+  ArrowUp: 'up',
+  KeyS: 'down',
+  ArrowDown: 'down',
   Space: 'jump',
-  KeyW: 'jump',
-  ArrowUp: 'jump',
+  ShiftLeft: 'run',
+  ShiftRight: 'run',
   KeyE: 'interact',
 };
 

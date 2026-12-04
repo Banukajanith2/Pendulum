@@ -4,6 +4,7 @@ import { GameLoop } from './core/loop';
 import { bindResize, createRenderer } from './core/renderer';
 import { installPendulumFog } from './render/fog';
 import { PostFX } from './render/postfx';
+import { CorridorScene } from './scene/corridor';
 import { GalleryScene } from './scene/gallery';
 import { LookTestScene } from './scene/lookTest';
 import type { GameScene } from './scene/types';
@@ -11,38 +12,42 @@ import { ViewerScene } from './scene/viewer';
 
 installPendulumFog(); // before any material compiles
 
-// Dev URL params: ?scene=gallery|look, ?x=<camera start x>, ?dist=<camera distance> (look
-// test close-ups). Used by `npm run shot`.
+// Dev URL params (used by `npm run shot`):
+//   ?scene=corridor|look|gallery|viewer   which scene starts (default: corridor)
+//   ?x=<n>        corridor: runner start x; look/gallery: camera start x
+//   ?dist=<n>     look test: camera distance (close-ups)
+//   ?layout=grid|sides|poses   viewer layout
 const params = new URLSearchParams(location.search);
-const startX = Number(params.get('x') ?? 0) || 0;
+const initial = params.get('scene') ?? 'corridor';
+const xParam = params.get('x');
+const startX = Number(xParam ?? 0) || 0;
 const camDist = Number(params.get('dist') ?? 0) || undefined;
+const layout = params.get('layout');
 
 const renderer = createRenderer();
 const input = new Input();
 const scenes = {
-  look: new LookTestScene(input, params.get('scene') === 'gallery' ? 0 : startX, camDist),
-  gallery: new GalleryScene(input, params.get('scene') === 'gallery' ? startX : 0),
-  viewer: new ViewerScene(params.get('layout') === 'sides' ? 'sides' : 'grid'),
+  corridor: new CorridorScene(input, initial === 'corridor' && xParam !== null ? startX : undefined),
+  look: new LookTestScene(input, initial === 'look' ? startX : 0, camDist),
+  gallery: new GalleryScene(input, initial === 'gallery' ? startX : 0),
+  viewer: new ViewerScene(layout === 'sides' || layout === 'poses' ? layout : 'grid'),
 };
-const initial = params.get('scene');
-let active: GameScene = initial === 'gallery' ? scenes.gallery : initial === 'viewer' ? scenes.viewer : scenes.look;
+let active: GameScene = scenes[initial as keyof typeof scenes] ?? scenes.corridor;
 active.setActive?.(true);
 
 const post = new PostFX(renderer);
 const debug = new DebugOverlay(renderer);
 
-bindResize(renderer, [scenes.look.camera, scenes.gallery.camera, scenes.viewer.camera], (w, h, pr) =>
-  post.setSize(w, h, pr),
-);
+bindResize(renderer, Object.values(scenes).map((s) => s.camera), (w, h, pr) => post.setSize(w, h, pr));
 
-// Dev tools: G toggles the kit gallery, V the character viewer. Pressing again returns
-// to the look test.
-const toggles: Record<string, GameScene> = { KeyG: scenes.gallery, KeyV: scenes.viewer };
+// Dev tools: G kit gallery, V character viewer, L look test. Pressing the same key again
+// returns to the playable corridor.
+const toggles: Record<string, GameScene> = { KeyG: scenes.gallery, KeyV: scenes.viewer, KeyL: scenes.look };
 window.addEventListener('keydown', (e) => {
   const target = toggles[e.code];
   if (!target || e.repeat) return;
   active.setActive?.(false);
-  active = active === target ? scenes.look : target;
+  active = active === target ? scenes.corridor : target;
   active.setActive?.(true);
 });
 
@@ -60,3 +65,9 @@ const loop = new GameLoop({
 });
 
 loop.start();
+
+// Dev hook for scripted screenshots (scripts in the scratchpad drive the game with real
+// key presses and read state). Only in dev builds.
+if (import.meta.env.DEV) {
+  (window as unknown as { pendulum: unknown }).pendulum = { corridor: scenes.corridor, loop };
+}
