@@ -146,11 +146,13 @@ function intakeDecor({ scene, material, seed }: DecorContext): (t: number, view:
   }
 
   // ---- S4 press chamber: a tall riveted back wall, a roof high above.
-  // Dark riveted plates in panels, with a heavier column every few panels.
-  near.box(22, 10, 0.5, PALETTE.dark, { x: 82.5, y: 3.5, z: -3.0 }, { bottom: 0.5 });
-  for (let x = 72.5; x < 93; x += 2.4) near.box(0.14, 10, 0.14, PALETTE.black, { x, y: 3.5, z: -2.7 });
-  for (let y = -0.5; y < 8.5; y += 2.2) near.box(22, 0.12, 0.14, PALETTE.black, { x: 82.5, y, z: -2.7 });
-  for (const x of [75.0, 82.2, 89.4]) near.box(0.6, 10, 0.5, wallTone, { x, y: 3.5, z: -2.5 }, { bottom: 0.4 });
+  // Riveted plates in panels with dark seams and a heavier column every few panels. The
+  // plates stay mid-dark: seen from the gantry the fog below eye level is dark, so a
+  // near-black wall would vanish into it (it only looked grey from the floor).
+  near.box(22, 10, 0.5, wallTone, { x: 82.5, y: 3.5, z: -3.0 }, { bottom: 0.7 });
+  for (let x = 72.5; x < 93; x += 2.4) near.box(0.14, 10, 0.14, PALETTE.dark, { x, y: 3.5, z: -2.7 });
+  for (let y = -0.5; y < 8.5; y += 2.2) near.box(22, 0.12, 0.14, PALETTE.dark, { x: 82.5, y, z: -2.7 });
+  for (const x of [75.0, 82.2, 89.4]) near.box(0.6, 10, 0.5, PALETTE.mid, { x, y: 3.5, z: -2.5 }, { bottom: 0.55 });
   near.box(22, 1.2, 5, PALETTE.dark, { x: 82.5, y: 9.6, z: 0 }, { under: 0.6 });
   near.addColored(pipeRun({ seed: seed(), points: [V(72, 7.4, -1.6), V(91.5, 7.4, -1.6), V(91.5, 4.8, -1.6)], radius: 0.22, tone: PALETTE.mid, flangeEvery: 2.4, endFlanges: true }));
 

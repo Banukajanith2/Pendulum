@@ -69,7 +69,12 @@ export function installPendulumFog(): void {
   float fogD = 1.0 - exp(-max(0.0, fogDist - ${f(FOG.start)}) * ${f(FOG.density)});
   float fogH = 1.0 - exp(-max(0.0, ${f(FOG.heightTop)} - vFogWorldPos.y) * ${f(FOG.heightDensity)});
   float fogFactor = 1.0 - (1.0 - fogD) * (1.0 - fogH);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, pendulumFogColor(fogRay / fogDist), fogFactor);
+  vec3 fogDir = fogRay / fogDist;
+  float fogFlat = max(length(fogDir.xz), 1e-4);
+  float fogSlope = fogDir.y / fogFlat;
+  float fogAbove = smoothstep(${f(FOG.heightTop - 1.0)}, ${f(FOG.heightTop + 0.5)}, vFogWorldPos.y);
+  fogSlope = mix(fogSlope, max(fogSlope, ${f(FOG.minSlopeAbove)}), fogAbove);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, pendulumFogColor(vec3(fogDir.x, fogSlope * fogFlat, fogDir.z)), fogFactor);
 #endif
 `;
 }

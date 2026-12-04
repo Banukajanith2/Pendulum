@@ -12,6 +12,12 @@ export const FOG = {
   /** Height fog: below this world y, mist thickens toward the (dark) low fog color. */
   heightTop: -0.6,
   heightDensity: 0.2,
+  /**
+   * Above the height-fog line, fog never takes a color darker than the gradient at this
+   * slope: looking DOWN from a high gantry, walls and machines should fade to the same
+   * light haze as from the floor. Only the depths below the line fog dark.
+   */
+  minSlopeAbove: -0.15,
 };
 
 /**
