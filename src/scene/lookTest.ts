@@ -10,7 +10,6 @@ import {
   PerspectiveCamera,
   PointLight,
   Scene,
-  TorusGeometry,
   Vector3,
   type ShaderMaterial,
 } from 'three';
@@ -18,23 +17,28 @@ import { LIGHTS } from '../config/look';
 import { PALETTE } from '../config/palette';
 import type { Input } from '../core/input';
 import { Rng } from '../core/rng';
-import { GeoBuilder } from '../kit/builder';
 import {
+  GeoBuilder,
   cable,
   catwalk,
   chain,
   figureStandIn,
-  gearGeometry,
+  gear,
   girder,
   ladder,
-  pipe,
-  trussSpan,
-  trussTower,
-} from '../kit/parts';
+  pipeRun,
+  rockWall,
+  sluiceGate,
+  truss,
+  valveWheel,
+} from '../kit';
 import { createBackdrop } from '../render/backdrop';
 import { createHalo, createLightShaft } from '../render/glow';
+import { createWater, type Water } from '../render/water';
+import type { GameScene } from './types';
 
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
+const HALF_PI = Math.PI / 2;
 
 /** Camera framing for the side-on view. Gameplay plane is z = 0. */
 const CAM = { y: 2.6, z: 16, lookDown: 0.6, fov: 35, panSpeed: 3, panLimit: 8, lag: 2.5, sway: 0.035 };
@@ -42,13 +46,17 @@ const CAM = { y: 2.6, z: 16, lookDown: 0.6, fov: 35, panSpeed: 3, panLimit: 8, l
 /** Where the lamp bulb hangs, in world space. */
 const LAMP = V(0.35, 1.95, 0.05);
 
+/** Where the light shaft enters and how it leans. Used to place its glint on the water. */
+const SHAFT = { x: 9, y: 21, z: -11, lean: -0.36, length: 34 };
+const WATER_LEVEL = -5.2;
+
 /**
- * Static look-test scene for the art style (step 2). Five depth bands:
- *   foreground silhouette (z ≈ +4.5), playfield (z ≈ 0), mid-ground (z −5…−17),
- *   far machinery (z −30…−70), fog wall (backdrop at infinity).
+ * Static look-test scene for the art style (steps 2–3). Five depth bands:
+ *   foreground silhouette (z ≈ +4.5), playfield (z ≈ 0), mid-ground (z −5…−21),
+ *   far machinery (z −30…−75), fog wall (backdrop at infinity).
  * A/D pans the camera so the parallax between bands can be judged.
  */
-export class LookTestScene {
+export class LookTestScene implements GameScene {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(CAM.fov, 16 / 9, 0.1, 400);
 
@@ -57,6 +65,8 @@ export class LookTestScene {
   private readonly smallGear: Mesh;
   private readonly lampLight: PointLight;
   private readonly shaft: Mesh;
+  private readonly water: Water;
+  private seed = 1000;
 
   private time = 0;
   private prevTime = 0;
@@ -64,7 +74,8 @@ export class LookTestScene {
   private prevCamX = 0;
   private camTarget = 0;
 
-  constructor(private readonly input: Input) {
+  constructor(private readonly input: Input, startX = 0) {
+    this.camX = this.prevCamX = this.camTarget = startX;
     // Values are ignored by the Pendulum fog chunks; the object just enables USE_FOG.
     this.scene.fog = new Fog(PALETTE.fog, 1, 2);
     this.scene.add(this.backdrop.mesh);
@@ -94,23 +105,18 @@ export class LookTestScene {
 
     // Colossal gears in the haze, separate so they can turn.
     this.bigGear = new Mesh(
-      gearGeometry({ radius: 15, teeth: 44, toothDepth: 1.1, thickness: 2.4, spokes: 6, hubRadius: 2.2, rimWidth: 1.8 }),
+      gear({ seed: 51, radius: 15, teeth: 44, toothDepth: 1.1, thickness: 2.4, spokes: 6, hubRadius: 2.2, rimWidth: 1.8, tone: PALETTE.mid }),
       world,
     );
     this.bigGear.position.set(15, 5, -45);
     this.smallGear = new Mesh(
-      gearGeometry({ radius: 7.4, teeth: 22, toothDepth: 1.0, thickness: 2.0, spokes: 5, hubRadius: 1.3, rimWidth: 1.1 }),
+      gear({ seed: 52, radius: 7.4, teeth: 22, toothDepth: 1.0, thickness: 2.0, spokes: 5, hubRadius: 1.3, rimWidth: 1.1, tone: PALETTE.mid }),
       world,
     );
     this.smallGear.position.set(-5.5, 17.2, -47);
-    for (const g of [this.bigGear, this.smallGear]) {
-      const colors = new GeoBuilder({ bottom: 0.75 }).add(g.geometry, PALETTE.mid).build();
-      g.geometry.dispose();
-      g.geometry = colors;
-      this.scene.add(g);
-    }
+    this.scene.add(this.bigGear, this.smallGear);
 
-    // The lamp: emissive bulb plus two halos (tight glow and a wide bloom in the haze).
+    // The lamp: emissive bulb plus two halos (tight glow and a warm tint in the haze).
     const bulb = new Mesh(
       new CylinderGeometry(0.06, 0.09, 0.16, 6),
       new MeshBasicMaterial({ color: new Color(PALETTE.amber).multiplyScalar(5), fog: false }),
@@ -127,12 +133,19 @@ export class LookTestScene {
     this.scene.add(bloom);
 
     // Pale shaft from a crack high up on the right, falling down-left through the mid-ground.
-    this.shaft = createLightShaft({ color: PALETTE.fog, length: 34, topWidth: 1.2, bottomWidth: 5, intensity: 0.22 });
-    this.shaft.position.set(9, 21, -11);
-    this.shaft.rotation.z = -0.36;
+    this.shaft = createLightShaft({ color: PALETTE.fog, length: SHAFT.length, topWidth: 1.2, bottomWidth: 5, intensity: 0.22 });
+    this.shaft.position.set(SHAFT.x, SHAFT.y, SHAFT.z);
+    this.shaft.rotation.z = SHAFT.lean;
     this.scene.add(this.shaft);
 
-    this.placeCamera(0, 0);
+    // Rising water far below the catwalk, catching the shaft where it lands.
+    this.water = createWater({ width: 90, depth: 50, x: 0, z: -18, level: WATER_LEVEL });
+    const drop = (SHAFT.y - WATER_LEVEL) / Math.cos(SHAFT.lean);
+    this.water.addGlint(SHAFT.x + Math.sin(SHAFT.lean) * drop, SHAFT.z, 9, PALETTE.fog, 0.55);
+    this.water.addGlint(LAMP.x + 0.6, -6.5, 5, PALETTE.amber, 0.22); // faint lamp reflection
+    this.scene.add(this.water.group);
+
+    this.placeCamera(this.camX, 0);
   }
 
   update(dt: number): void {
@@ -151,6 +164,7 @@ export class LookTestScene {
     this.bigGear.rotation.z = t * 0.025;
     this.smallGear.rotation.z = -t * 0.025 * (44 / 22) + 0.07;
     this.backdrop.setTime(t);
+    this.water.update(t);
     (this.shaft.material as ShaderMaterial).uniforms.uTime!.value = t;
     // Barely-there flicker, never a strobe.
     this.lampLight.intensity = LIGHTS.lamp * (1 + 0.04 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1));
@@ -165,21 +179,25 @@ export class LookTestScene {
     this.camera.updateMatrixWorld();
   }
 
+  private nextSeed(): number {
+    return this.seed++;
+  }
+
   // ---------------------------------------------------------------- bands
 
   /** Near-black silhouettes that frame the screen: a column, a ceiling beam, a pipe, a chain. */
   private buildForeground(): GeoBuilder {
-    const b = new GeoBuilder({ bottom: 0.8 });
+    const b = new GeoBuilder({ ao: { bottom: 0.8 } });
     const c = PALETTE.black;
     // Partial framing only: a column on the left, a beam that breaks off before the
     // right edge, a pipe sliver at the bottom. Never a closed rectangle.
     for (const x of [-6.0, 17, -27]) {
-      girder(b, c, x, 2, 4.5, 24, 1.1, true);
+      b.addColored(girder({ seed: this.nextSeed(), length: 24, size: 1.1, tone: c }), { x, y: 2, z: 4.5, rz: HALF_PI });
       b.bar(V(x + 0.5, 4.4, 4.5), V(x + 2.4, 6.2, 4.5), 0.22, 0.35, c); // knee brace
     }
-    girder(b, c, -12, 6.35, 4.5, 26, 0.8, false); // ends near x = 1
+    b.addColored(girder({ seed: this.nextSeed(), length: 26, size: 0.8, tone: c }), { x: -12, y: 6.35, z: 4.5 });
     b.box(0.5, 0.25, 0.7, c, { x: 1.1, y: 6.0, z: 4.5, rz: -0.5 }); // torn end
-    pipe(b, c, V(-40, -1.3, 5), V(40, -1.3, 5), 0.42, 3.1, 10);
+    b.addColored(pipeRun({ seed: this.nextSeed(), points: [V(-40, -1.3, 5), V(40, -1.3, 5)], radius: 0.42, tone: c, flangeEvery: 3.1 }));
     chain(b, c, -3.4, 6.0, 4.4, 4.5); // short drop from the beam, near the column
     b.box(0.08, 0.3, 0.08, c, { x: -3.4, y: 4.3, z: 4.5, rz: 0.4 }); // hook
     return b;
@@ -191,11 +209,18 @@ export class LookTestScene {
     const deck = PALETTE.mid;
     const rail = PALETTE.dark;
 
-    catwalk(b, deck, rail, -18, 18, 0, 0, 1.2);
+    b.addColored(catwalk({ seed: this.nextSeed(), length: 36, depth: 1.2, tone: deck, railTone: rail }));
 
     // Supports under the catwalk dropping into the dark mist, with cross bracing.
     const supports = [-15, -10.5, -6, -1.5, 3, 7.5, 12, 16.5];
-    for (const x of supports) girder(b, rail, x, -10.3, -0.35, 20, 0.34, true);
+    for (const x of supports) {
+      b.addColored(girder({ seed: this.nextSeed(), length: 20, size: 0.34, tone: rail, rivets: false }), {
+        x,
+        y: -10.3,
+        z: -0.35,
+        rz: HALF_PI,
+      });
+    }
     for (let i = 0; i < supports.length - 1; i++) {
       const x0 = supports[i]!;
       const x1 = supports[i + 1]!;
@@ -205,20 +230,19 @@ export class LookTestScene {
     }
 
     // Scale anchor: a colossal riveted pipe with a human-sized ladder beside it.
-    pipe(b, PALETTE.mid, V(5.7, -20, -2.4), V(5.7, 26, -2.4), 1.35, 2.6, 14);
-    ladder(b, rail, 3.75, 0, 4.4, -0.42);
-    catwalk(b, deck, rail, 3.1, 11, 4.4, -0.75, 1.0, { front: true, back: false });
+    b.addColored(pipeRun({ seed: this.nextSeed(), points: [V(5.7, -20, -2.4), V(5.7, 26, -2.4)], radius: 1.35, tone: PALETTE.mid, flangeEvery: 2.6, segments: 14 }));
+    b.addColored(ladder({ seed: this.nextSeed(), height: 4.4, tone: rail, standoff: 0.2 }), { x: 3.75, z: -0.42 });
+    b.addColored(catwalk({ seed: this.nextSeed(), length: 7.9, depth: 1.0, tone: deck, railTone: rail, rails: { front: true, back: false } }), {
+      x: 7.05,
+      y: 4.4,
+      z: -0.75,
+    });
     b.bar(V(4.4, 4.2, -1.1), V(4.4, 2.6, -1.9), 0.14, 0.14, rail); // ledge bracket into the pipe
     b.bar(V(9.5, 4.2, -1.1), V(7.0, 2.0, -2.2), 0.14, 0.14, rail);
 
-    // Valve on a service pipe: wheel and brass tag (amber is allowed on tags).
-    pipe(b, rail, V(1.9, 0, -0.5), V(1.9, 3.25, -0.5), 0.11, 1.6, 6);
-    pipe(b, rail, V(1.9, 3.25, -0.5), V(4.5, 3.25, -0.5), 0.11, 1.4, 6);
-    b.add(new TorusGeometry(0.27, 0.035, 4, 10), PALETTE.mid, { x: 1.9, y: 1.35, z: -0.33 });
-    for (let i = 0; i < 3; i++) {
-      b.box(0.5, 0.035, 0.035, PALETTE.mid, { x: 1.9, y: 1.35, z: -0.33, rz: (i * Math.PI) / 3 + 0.2 });
-    }
-    b.box(0.09, 0.12, 0.02, PALETTE.amber, { x: 2.05, y: 1.02, z: -0.3, rz: 0.12 }, { bottom: 1 });
+    // Valve on a service pipe that bends into the big pipe: wheel and brass tag.
+    b.addColored(pipeRun({ seed: this.nextSeed(), points: [V(1.9, 0, -0.62), V(1.9, 3.25, -0.62), V(4.5, 3.25, -0.62)], radius: 0.11, tone: rail, flangeEvery: 1.6, segments: 6 }));
+    b.addColored(valveWheel({ seed: this.nextSeed(), radius: 0.27, tone: PALETTE.mid, wear: 0.15 }), { x: 1.9, y: 1.35, z: -0.25 });
 
     // Lamp post with a bracket arm and a short chain down to the lamp housing.
     b.box(0.08, 2.5, 0.08, rail, { x: -0.25, y: 1.25, z: -0.1 });
@@ -231,33 +255,47 @@ export class LookTestScene {
     return b;
   }
 
-  /** Trusses, towers, buttresses and pipe runs at mid distance. Dark values; fog lifts them. */
+  /** Trusses, towers, buttresses and pipe runs at mid distance. Fog lifts their value. */
   private buildMidground(): GeoBuilder {
-    const b = new GeoBuilder({ bottom: 0.6 });
+    const b = new GeoBuilder({ ao: { bottom: 0.6 } });
     // One value step lighter than the playfield, so the bands separate before fog.
     const c = PALETTE.mid;
     const rng = new Rng(7);
 
-    trussTower(b, c, -10, -22, 19, -9, 2.4, 2.4, 0.22);
-    trussTower(b, c, 15, -22, 26, -17, 3.4, 3.4, 0.3);
+    b.addColored(truss({ seed: this.nextSeed(), length: 41, height: 2.4, panel: 2.4, chord: 0.22, tone: c }), {
+      x: -10,
+      y: -1.5,
+      z: -9,
+      rz: HALF_PI,
+    });
+    b.addColored(truss({ seed: this.nextSeed(), length: 48, height: 3.4, panel: 3.4, chord: 0.3, tone: c, damage: 0.08 }), {
+      x: 15,
+      y: 2,
+      z: -17,
+      rz: HALF_PI,
+    });
     // High bridge pushed back into the haze so it doesn't double the foreground beam.
-    trussSpan(b, c, -14, 13, 15.5, -21, 1.7, 1.8, 0.2);
+    b.addColored(truss({ seed: this.nextSeed(), length: 27, height: 1.7, depth: 1.4, panel: 1.8, chord: 0.2, tone: c, pattern: 'warren' }), {
+      x: -0.5,
+      y: 15.5,
+      z: -21,
+    });
 
     // Concrete buttresses of different widths, with stepped caps.
     b.box(4.2, 44, 3, c, { x: -18, y: -2, z: -15 });
     b.box(5.2, 1.2, 3.6, c, { x: -18, y: 20.6, z: -15 });
     b.box(1.8, 36, 1.8, c, { x: 3.2, y: -4, z: -17 });
     b.box(2.6, 0.8, 2.4, c, { x: 3.2, y: 14.2, z: -17 });
-    girder(b, c, -8, 13.6, -16, 22, 0.8, false);
+    b.addColored(girder({ seed: this.nextSeed(), length: 22, size: 0.8, tone: c }), { x: -8, y: 13.6, z: -16 });
     b.bar(V(-15.9, 7, -15.5), V(-10, 13.2, -15.5), 0.45, 0.45, c);
     b.bar(V(2.3, 8, -16.5), V(-3, 13.2, -16.5), 0.4, 0.4, c);
-    girder(b, c, 8.4, 2, -9, 36, 0.7, true);
+    b.addColored(girder({ seed: this.nextSeed(), length: 36, size: 0.7, tone: c }), { x: 8.4, y: 2, z: -9, rz: HALF_PI });
 
     // Pipe runs behind the catwalk, one turning down into the mist.
-    pipe(b, c, V(-40, -1.7, -5.5), V(40, -1.7, -5.5), 0.4, 3.3, 10);
-    pipe(b, c, V(-40, -2.6, -6.2), V(40, -2.6, -6.2), 0.26, 2.8, 8);
-    pipe(b, c, V(-3.6, -22, -5.5), V(-3.6, -1.7, -5.5), 0.4, 3.0, 10);
-    pipe(b, c, V(-24, 6.5, -12), V(-12, 6.5, -12), 0.55, 2.9, 10);
+    b.addColored(pipeRun({ seed: this.nextSeed(), points: [V(-40, -1.7, -5.5), V(-3.6, -1.7, -5.5), V(-3.6, -22, -5.5)], radius: 0.4, tone: c, flangeEvery: 3.3 }));
+    b.addColored(pipeRun({ seed: this.nextSeed(), points: [V(-3.6, -1.7, -5.5), V(40, -1.7, -5.5)], radius: 0.4, tone: c, flangeEvery: 3.3 }));
+    b.addColored(pipeRun({ seed: this.nextSeed(), points: [V(-40, -2.6, -6.2), V(40, -2.6, -6.2)], radius: 0.26, tone: c, flangeEvery: 2.8, segments: 8 }));
+    b.addColored(pipeRun({ seed: this.nextSeed(), points: [V(-24, 6.5, -12), V(-12, 6.5, -12)], radius: 0.55, tone: c, flangeEvery: 2.9 }));
 
     // Cables slung between the structures, with a few small hanging weights.
     cable(b, c, V(-10, 18.2, -9), V(15, 24.5, -17), 4.5, 0.06, 18);
@@ -273,25 +311,28 @@ export class LookTestScene {
     return b;
   }
 
-  /** Far machinery: gear supports, sluice gate, dam buttresses, a distant gantry. */
+  /** Far machinery: gear supports, sluice gate, cavern rock, dam buttresses, a distant gantry. */
   private buildFar(): GeoBuilder {
-    const b = new GeoBuilder({ bottom: 0.7 });
+    const b = new GeoBuilder({ ao: { bottom: 0.7 } });
     const c = PALETTE.mid;
 
     // A-frame legs and axle housing for the big gear (gear meshes are separate).
     b.bar(V(15, 5, -47), V(5, -30, -47), 1.6, 1.6, c);
     b.bar(V(15, 5, -47), V(25, -30, -47), 1.6, 1.6, c);
-    b.cylinder(2.6, 2.6, 4, 10, c, { x: 15, y: 5, z: -46, rx: Math.PI / 2 });
+    b.cylinder(2.6, 2.6, 4, 10, c, { x: 15, y: 5, z: -46, rx: HALF_PI });
     b.bar(V(-5.5, 17.2, -49), V(-12, -30, -49), 1.1, 1.1, c);
-    b.cylinder(1.5, 1.5, 3.4, 8, c, { x: -5.5, y: 17.2, z: -48, rx: Math.PI / 2 });
+    b.cylinder(1.5, 1.5, 3.4, 8, c, { x: -5.5, y: 17.2, z: -48, rx: HALF_PI });
 
-    // Sluice gate frame with horizontal ribs.
-    const gx = -25;
-    b.box(1.2, 30, 1.2, c, { x: gx - 5.5, y: 0, z: -38 });
-    b.box(1.2, 30, 1.2, c, { x: gx + 5.5, y: 0, z: -38 });
-    b.box(12.4, 1.4, 1.4, c, { x: gx, y: 15, z: -38 });
-    b.box(10, 16, 0.5, c, { x: gx, y: 1, z: -38.6 });
-    for (let y = -6; y <= 8; y += 1.75) b.box(10.2, 0.3, 0.6, c, { x: gx, y, z: -38.2 });
+    // A sluice gate half raised, set into the far wall.
+    b.addColored(sluiceGate({ seed: this.nextSeed(), width: 10, height: 12, tone: c, open: 0.35 }), { x: -25, y: -8, z: -38 });
+
+    // Cavern rock closing in at the upper left, above the dam.
+    b.addColored(rockWall({ seed: this.nextSeed(), width: 40, height: 22, tone: c, relief: 2.4, detail: 0.5 }), {
+      x: -42,
+      y: 14,
+      z: -55,
+      ry: 0.35,
+    });
 
     // The dam wall: a rhythm of enormous buttresses almost lost in the fog.
     for (let x = -75; x <= 75; x += 16) {
@@ -301,7 +342,11 @@ export class LookTestScene {
     b.box(170, 70, 2, c, { x: 0, y: -10, z: -75 });
 
     // Distant gantry (later, other runners will walk along it).
-    trussSpan(b, c, -38, -6, 11.5, -32, 1.2, 1.6, 0.16);
+    b.addColored(truss({ seed: this.nextSeed(), length: 32, height: 1.2, depth: 1.0, panel: 1.6, chord: 0.16, tone: c, pattern: 'warren' }), {
+      x: -22,
+      y: 11.5,
+      z: -32,
+    });
     for (let x = -36; x <= -8; x += 7) b.box(0.3, 20, 0.3, c, { x, y: 1.5, z: -32 });
     return b;
   }

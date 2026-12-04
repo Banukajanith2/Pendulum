@@ -1,7 +1,8 @@
 // Starts the Vite dev server, opens the game in headless Chromium, waits,
 // and saves a screenshot. Exits non-zero if the page throws or logs errors.
 //
-// Usage: npm run shot [-- --out screenshots/name.png --wait 2000 --width 1920 --height 1080]
+// Usage: npm run shot [-- --out screenshots/name.png --wait 2000 --width 1920 --height 1080
+//                        --query "scene=gallery&x=20"]
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -14,6 +15,7 @@ const { values } = parseArgs({
     wait: { type: 'string', default: '2000' },
     width: { type: 'string', default: '1920' },
     height: { type: 'string', default: '1080' },
+    query: { type: 'string', default: '' },
   },
 });
 
@@ -37,7 +39,7 @@ try {
     if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
   });
 
-  await page.goto(url, { waitUntil: 'load' });
+  await page.goto(values.query ? `${url}?${values.query}` : url, { waitUntil: 'load' });
   await page.waitForTimeout(Number(values.wait));
 
   await mkdir(dirname(outPath), { recursive: true });

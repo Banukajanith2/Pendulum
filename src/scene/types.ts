@@ -1,0 +1,12 @@
+import type { PerspectiveCamera, Scene } from 'three';
+
+/** Anything main.ts can run: a fixed-step update and an interpolated render. */
+export interface GameScene {
+  readonly scene: Scene;
+  readonly camera: PerspectiveCamera;
+  update(dt: number): void;
+  /** Prepares the frame and returns the interpolated scene time (for post effects). */
+  render(alpha: number): number;
+  /** Called when the scene becomes active or inactive (show/hide dev overlays). */
+  setActive?(active: boolean): void;
+}

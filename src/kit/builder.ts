@@ -10,9 +10,10 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Rng } from '../core/rng';
 
 export interface AO {
-  /** Brightness at the lowest point of the piece (top is 1). */
+  /** Brightness at the lowest point of the part (top is 1). */
   bottom?: number;
   /** Multiplier for faces pointing straight down. */
   under?: number;
@@ -20,16 +21,16 @@ export interface AO {
   over?: number;
 }
 
-const DEFAULT_AO: Required<AO> = { bottom: 0.55, under: 0.5, over: 1.12 };
+export const DEFAULT_AO: Required<AO> = { bottom: 0.55, under: 0.5, over: 1.12 };
 
 const tmpColor = new Color();
 const tmpNormal = new Vector3();
 
 /**
  * Bakes a cheap ambient-occlusion approximation into vertex colors:
- * darker toward the bottom of the piece and on faces pointing down.
+ * darker toward the bottom of the part and on faces pointing down.
  */
-function paint(geo: BufferGeometry, color: Color, ao: Required<AO>): void {
+export function paintAO(geo: BufferGeometry, color: Color, ao: Required<AO>): void {
   geo.computeBoundingBox();
   const box = geo.boundingBox!;
   const height = Math.max(box.max.y - box.min.y, 1e-4);
@@ -49,6 +50,7 @@ function paint(geo: BufferGeometry, color: Color, ao: Required<AO>): void {
   geo.setAttribute('color', new Float32BufferAttribute(colors, 3));
 }
 
+/** Position, rotation (radians) and scale. Everything is optional. */
 export interface Place {
   x?: number;
   y?: number;
@@ -56,40 +58,64 @@ export interface Place {
   rx?: number;
   ry?: number;
   rz?: number;
+  /** Uniform scale, multiplied with sx/sy/sz. */
+  s?: number;
+  sx?: number;
+  sy?: number;
+  sz?: number;
 }
 
-const m = new Matrix4();
-const q = new Quaternion();
-const e = new Euler();
-const s = new Vector3(1, 1, 1);
-const p = new Vector3();
+const _m = new Matrix4();
+const _q = new Quaternion();
+const _e = new Euler();
+const _s = new Vector3();
+const _p = new Vector3();
 
-function placeMatrix(at: Place): Matrix4 {
-  e.set(at.rx ?? 0, at.ry ?? 0, at.rz ?? 0);
-  q.setFromEuler(e);
-  p.set(at.x ?? 0, at.y ?? 0, at.z ?? 0);
-  return m.compose(p, q, s);
+export function placeMatrix(at: Place, out: Matrix4 = _m): Matrix4 {
+  _e.set(at.rx ?? 0, at.ry ?? 0, at.rz ?? 0);
+  _q.setFromEuler(_e);
+  _p.set(at.x ?? 0, at.y ?? 0, at.z ?? 0);
+  const s = at.s ?? 1;
+  _s.set(s * (at.sx ?? 1), s * (at.sy ?? 1), s * (at.sz ?? 1));
+  return out.compose(_p, _q, _s);
+}
+
+export interface BuilderOptions {
+  /** AO defaults for every part added with a flat color. */
+  ao?: AO;
+  /** Seeded source for tone jitter. Without it, there is no jitter. */
+  rng?: Rng;
+  /** Each part's brightness varies by up to ± this fraction (e.g. 0.05). */
+  jitter?: number;
 }
 
 /**
- * Collects low-poly pieces, each with its own color and baked AO, and merges them
- * into one geometry so a whole depth band costs a single draw call.
+ * Collects low-poly parts and merges them into one geometry with position, normal and
+ * color attributes, so a whole piece (or a whole depth band) costs a single draw call.
  */
 export class GeoBuilder {
   private readonly parts: BufferGeometry[] = [];
   private readonly color = new Color();
 
-  constructor(private readonly ao: AO = {}) {}
+  constructor(private readonly opts: BuilderOptions = {}) {}
 
-  /** Adds a geometry. The source is cloned, so it can be reused. */
+  /** Adds a part painted with one palette color plus baked AO. The source is not modified. */
   add(source: BufferGeometry, hex: number, at: Place | Matrix4 = {}, ao?: AO): this {
-    const g = source.index ? source.toNonIndexed() : source.clone();
-    for (const name of Object.keys(g.attributes)) {
-      if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
-    }
-    if (!g.attributes.normal) g.computeVertexNormals();
+    const g = this.prepare(source, ['position', 'normal']);
     g.applyMatrix4(at instanceof Matrix4 ? at : placeMatrix(at));
-    paint(g, this.color.setHex(hex), { ...DEFAULT_AO, ...this.ao, ...ao });
+    this.color.setHex(hex);
+    const { rng, jitter } = this.opts;
+    if (rng && jitter) this.color.multiplyScalar(1 + rng.range(-jitter, jitter));
+    paintAO(g, this.color, { ...DEFAULT_AO, ...this.opts.ao, ...ao });
+    this.parts.push(g);
+    return this;
+  }
+
+  /** Adds a finished kit piece, keeping its own vertex colors. */
+  addColored(source: BufferGeometry, at: Place | Matrix4 = {}): this {
+    if (!source.attributes.color) throw new Error('addColored: geometry has no color attribute');
+    const g = this.prepare(source, ['position', 'normal', 'color']);
+    g.applyMatrix4(at instanceof Matrix4 ? at : placeMatrix(at));
     this.parts.push(g);
     return this;
   }
@@ -102,14 +128,9 @@ export class GeoBuilder {
     return this.add(new CylinderGeometry(rTop, rBottom, h, segments, 1), hex, at, ao);
   }
 
-  /** A rectangular bar from a to b (in the xy plane unless the points differ in z). */
+  /** A rectangular bar from a to b. `depth` is its size along the axis most facing the camera. */
   bar(a: Vector3, b: Vector3, thickness: number, depth: number, hex: number, ao?: AO): this {
-    const dir = new Vector3().subVectors(b, a);
-    const len = dir.length();
-    const mid = new Vector3().addVectors(a, b).multiplyScalar(0.5);
-    const rot = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.normalize());
-    const mat = new Matrix4().compose(mid, rot, new Vector3(1, 1, 1));
-    return this.add(new BoxGeometry(thickness, len, depth), hex, mat, ao);
+    return this.add(new BoxGeometry(thickness, 1, depth), hex, barMatrix(a, b), ao);
   }
 
   get isEmpty(): boolean {
@@ -121,7 +142,29 @@ export class GeoBuilder {
     if (!merged) throw new Error('GeoBuilder: merge failed (mismatched attributes)');
     for (const g of this.parts) g.dispose();
     this.parts.length = 0;
+    merged.computeBoundingBox();
     merged.computeBoundingSphere();
     return merged;
   }
+
+  private prepare(source: BufferGeometry, keep: string[]): BufferGeometry {
+    const g = source.index ? source.toNonIndexed() : source.clone();
+    for (const name of Object.keys(g.attributes)) if (!keep.includes(name)) g.deleteAttribute(name);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    return g;
+  }
+}
+
+/** Matrix that turns a unit-length, y-aligned part into a bar from a to b. */
+export function barMatrix(a: Vector3, b: Vector3): Matrix4 {
+  const dir = new Vector3().subVectors(b, a);
+  const len = dir.length();
+  const mid = new Vector3().addVectors(a, b).multiplyScalar(0.5);
+  const rot = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.divideScalar(len || 1));
+  return new Matrix4().compose(mid, rot, new Vector3(1, len, 1));
+}
+
+/** Mixes two palette colors and returns a hex (for shades like engraved marks). */
+export function mixHex(a: number, b: number, t: number): number {
+  return new Color(a).lerp(new Color(b), t).getHex();
 }

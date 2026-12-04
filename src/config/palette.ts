@@ -6,7 +6,10 @@ export const PALETTE = {
   light: 0x77808a,
   pale: 0xb9c0c6,
   fog: 0xd4d9dc,
+  /** Reserved: lamps, valve tags, the final lever. */
   amber: 0xe8a33d,
+  /** Reserved: the runner's coat only. Nothing else in the world may use it. */
+  rust: 0xa8432f,
   water: 0x5d7482,
 } as const;
 

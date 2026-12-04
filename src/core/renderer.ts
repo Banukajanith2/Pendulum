@@ -24,7 +24,7 @@ export function createRenderer(): WebGLRenderer {
  */
 export function bindResize(
   renderer: WebGLRenderer,
-  camera: PerspectiveCamera,
+  cameras: readonly PerspectiveCamera[],
   onResize?: (width: number, height: number, pixelRatio: number) => void,
 ): () => void {
   const handle = (): void => {
@@ -33,8 +33,10 @@ export function bindResize(
     const pr = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    for (const camera of cameras) {
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
     onResize?.(w, h, pr);
   };
   window.addEventListener('resize', handle);
