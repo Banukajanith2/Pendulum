@@ -42,7 +42,8 @@ export const INTAKE_PRESS: PressDef = {
 export const INTAKE_HALL: LevelData = {
   spawn: { x: 1.5, y: 0 },
   solids: [
-    { x0: -2, x1: 0, bottom: -4, top: 6, look: 'wall' },
+    // The end walls run far past the screen edge: solid wall, no fog beyond them.
+    { x0: -40, x1: 0, bottom: -4, top: 24, look: 'wall' },
     // S1 entry tunnel.
     { x0: 0, x1: 11, bottom: -3, top: 0, look: 'stone' },
     { x0: 5.6, x1: 6.6, bottom: 0, top: 0.7, look: 'stone' }, // fallen block: first hop
@@ -66,7 +67,7 @@ export const INTAKE_HALL: LevelData = {
     { x0: 93, x1: 121, bottom: -4, top: -3, look: 'stone' },
     { x0: 101.5, x1: 110, bottom: -3, top: 3.6, look: 'stone' },
     { x0: 111.6, x1: 120, bottom: -3, top: 3.6, look: 'stone' }, // the lamp ledge
-    { x0: 120, x1: 121.5, bottom: -4, top: 16, look: 'wall' },
+    { x0: 120, x1: 160, bottom: -4, top: 30, look: 'wall' },
   ],
   ladders: [
     { x: 42.6, y0: 0, y1: 2.4 },
