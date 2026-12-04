@@ -145,6 +145,8 @@ export const PUMP_GALLERIES: LevelData = {
     { id: 'lamp-1', x: -14, y: -9, z: -60, litAtStart: true },
     { id: 'lamp-2', x: 76.0, y: 5.3, z: -42 }, // seen from the lever between the well wall and the sluice pier
   ],
+  // The first lever the player holds: stop them a moment before it and say so.
+  hints: [{ id: 'hold-lever', x: 86.9, y: 8.4, range: 0.3, keys: ['E'], label: 'Hold until the water runs', freeze: 1.5 }],
   lifts: { arrival: { x0: 0.6, x1: 3.2, y: 0 }, departure: { x0: 92.5, x1: 95.4, y: 8.4 } },
   water: {
     keys: [
