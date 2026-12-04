@@ -3,27 +3,41 @@ import { MAX_PIXEL_RATIO } from '../config/timing';
 
 export function createRenderer(): WebGLRenderer {
   const renderer = new WebGLRenderer({
-    antialias: true,
+    // The scene renders into a multisampled target in PostFX; the canvas itself
+    // only receives the full-screen post pass, so canvas MSAA would be wasted.
+    antialias: false,
     powerPreference: 'high-performance',
     stencil: false,
+    depth: false,
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  // Draw-call counts span several render() calls per frame; main.ts resets once per frame.
+  renderer.info.autoReset = false;
   document.body.appendChild(renderer.domElement);
   return renderer;
 }
 
-/** Keeps the renderer and camera matched to the window. Returns an unsubscribe function. */
-export function bindResize(renderer: WebGLRenderer, camera: PerspectiveCamera): () => void {
-  const onResize = (): void => {
+/**
+ * Keeps the renderer, camera and any extra targets matched to the window.
+ * Returns an unsubscribe function.
+ */
+export function bindResize(
+  renderer: WebGLRenderer,
+  camera: PerspectiveCamera,
+  onResize?: (width: number, height: number, pixelRatio: number) => void,
+): () => void {
+  const handle = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+    const pr = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
+    renderer.setPixelRatio(pr);
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    onResize?.(w, h, pr);
   };
-  window.addEventListener('resize', onResize);
-  onResize();
-  return () => window.removeEventListener('resize', onResize);
+  window.addEventListener('resize', handle);
+  handle();
+  return () => window.removeEventListener('resize', handle);
 }
