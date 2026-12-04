@@ -390,10 +390,9 @@ export class RunnerController {
     this.vx = 0;
     i.t += dt;
     if (def.hold) {
-      // Held: let go on their own after a beat, or sooner with E, a jump or walking away.
+      // Held only while the player holds E: letting go of E, a jump or walking away ends it.
       const away = axis !== 0 && axis !== i.obj.side;
-      const done = i.t >= this.t.interact.lever.autoRelease; // lets go on their own
-      if (input.pressed('interact') || this.buffer > 0 || away || done) this.endInteract(true);
+      if (!input.held('interact') || this.buffer > 0 || away) this.endInteract(true);
     } else if (i.t >= def.duration) {
       this.endInteract(true);
     }
