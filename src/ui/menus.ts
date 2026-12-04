@@ -137,11 +137,13 @@ export class Menus {
       seen.add(h.id);
       let node = this.hintNodes.get(h.id);
       if (!node) {
-        node = el('div', 'hint');
+        node = el('div', h.keys.length ? 'hint' : 'hint notice');
         node.dataset.hint = h.id;
-        const caps = el('div');
-        for (const k of h.keys) caps.appendChild(el('span', 'cap', k));
-        node.appendChild(caps);
+        if (h.keys.length) {
+          const caps = el('div');
+          for (const k of h.keys) caps.appendChild(el('span', 'cap', k));
+          node.appendChild(caps);
+        }
         node.appendChild(el('div', undefined, h.label));
         this.hintLayer.appendChild(node);
         this.hintNodes.set(h.id, node);

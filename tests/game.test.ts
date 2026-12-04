@@ -192,3 +192,22 @@ test('a cue sound: leading silence is skipped and the lamp flashes on its bursts
   assert.ok(lampLevelFromSound(0.27, 0, env.values, env.step) > 0.6, 'second burst');
   assert.ok(lampLevelFromSound(2, 0, env.values, env.step) > 0.9, 'steady glow after the sound');
 });
+
+test('a freeze tip holds the runner once, for its time, then is done for good', () => {
+  const h = new HintTracker([{ id: 'gap', x: 9.45, y: 0, range: 0.35, keys: [], label: 'Gaps hide under the water.', freeze: 4 }]);
+  h.update(5, 0, () => false, DT, true);
+  assert.equal(h.holding, 0, 'not yet near');
+  h.update(9.4, 0, () => false, DT, true);
+  assert.equal(h.holding, 4);
+  for (let i = 0; i < 60; i++) h.update(9.4, 0, () => false, DT, true);
+  assert.ok(h.holding > 2.9 && h.alpha.get('gap')! > 0.9, 'held, and the tip shows');
+  for (let i = 0; i < 4 * 60; i++) h.update(9.4, 0, () => false, DT, true);
+  assert.equal(h.holding, 0);
+  assert.ok(h.done.has('gap'));
+  for (let i = 0; i < 60; i++) h.update(9.4, 0, () => false, DT, true);
+  assert.equal(h.holding, 0, 'never again');
+  assert.equal(h.alpha.get('gap'), 0);
+  const off = new HintTracker(h.hints);
+  off.update(9.4, 0, () => false, DT, false);
+  assert.equal(off.holding, 0, 'hints off: no stop');
+});

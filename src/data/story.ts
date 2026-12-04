@@ -41,7 +41,11 @@ export interface Tally {
   base: number;
 }
 
-/** A control prompt: shown near (x, y) until the player does `action` there. */
+/**
+ * A control prompt: shown near (x, y) until the player does `action` there. A `freeze`
+ * tip instead stops the runner for that many seconds the first time they get near,
+ * shows its text (no keys) meanwhile, and is then done for good.
+ */
 export interface Hint {
   id: string;
   x: number;
@@ -50,7 +54,8 @@ export interface Hint {
   range: number;
   keys: readonly string[];
   label: string;
-  action: 'left' | 'right' | 'up' | 'down' | 'jump' | 'run' | 'interact';
+  action?: 'left' | 'right' | 'up' | 'down' | 'jump' | 'run' | 'interact';
+  freeze?: number;
 }
 
 /** Per-zone storytelling: how worn the tags are, how many shifts were survived here. */

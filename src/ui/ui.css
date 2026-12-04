@@ -244,3 +244,14 @@
   color: #d4d9dc;
   border-bottom-color: #d4d9dc;
 }
+
+#ui .hint.notice {
+  max-width: 24rem;
+  padding: 0.7rem 1rem;
+  white-space: pre-line;
+  text-align: center;
+  text-transform: none;
+  letter-spacing: 0.06em;
+  line-height: 1.55;
+  font-size: clamp(0.8rem, 0.95vw, 1rem);
+}

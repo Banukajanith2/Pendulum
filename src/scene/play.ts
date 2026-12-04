@@ -61,6 +61,9 @@ export interface PlaySceneOptions {
   seed?: number;
 }
 
+/** No input (a freeze tip is holding the runner). */
+const STILL: ControlInput = { held: () => false, pressed: () => false };
+
 const smoothstep = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -239,7 +242,8 @@ export class PlayScene implements GameScene {
     const wasY = c.y;
     const wasAir = c.mode === 'air';
     const phases = this.machines.states.map((m) => m.phase);
-    this.world.step(dt, this.input);
+    // A freeze tip holds the runner still while it is read.
+    this.world.step(dt, this.hints.holding > 0 ? STILL : this.input);
     if (wasDead && c.mode !== 'dead') {
       this.snapCamera(); // respawned, in the dark
       this.sinceRespawn = 0;
