@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Colors sampled from the runner as rendered in game (lit + graded), not the raw coat albedo. -->
+  <defs>
+    <radialGradient id="hood" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#e05214"/>
+      <stop offset="0.55" stop-color="#b83212"/>
+      <stop offset="1" stop-color="#7a1e0c"/>
+    </radialGradient>
+    <linearGradient id="coat" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8a2410"/>
+      <stop offset="0.5" stop-color="#c83c14"/>
+      <stop offset="1" stop-color="#8a2410"/>
+    </linearGradient>
+    <clipPath id="disc"><circle cx="32" cy="32" r="32"/></clipPath>
+  </defs>
+  <g clip-path="url(#disc)">
+  <circle cx="32" cy="32" r="32" fill="#0b0d10"/>
+  <path d="M6 64 C8 50 18 44 32 44 C46 44 56 50 58 64 Z" fill="url(#coat)"/>
+  <circle cx="32" cy="29" r="21" fill="url(#hood)"/>
+  <ellipse cx="32" cy="34" rx="15" ry="12.5" fill="#e0602a"/>
+  <ellipse cx="32" cy="34.5" rx="12.5" ry="10.5" fill="#050607"/>
+  <ellipse cx="26.5" cy="34" rx="3.2" ry="4.3" fill="#d4d9dc"/>
+  <ellipse cx="37.5" cy="34" rx="3.2" ry="4.3" fill="#d4d9dc"/>
+  </g>
+</svg>
